@@ -49,8 +49,9 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           uv build
-          uv pip install --system dist/*.whl
-          channels-dvr-mcp --version
+          uv venv .smoke
+          uv pip install --python .smoke dist/*.whl
+          .smoke/bin/channels-dvr-mcp --version
 
   container:
     name: container amd64

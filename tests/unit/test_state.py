@@ -80,22 +80,24 @@ async def test_newer_schema_is_refused(tmp_path: Path) -> None:
 
 
 async def test_audit_purge_and_operation_purge(tmp_path: Path) -> None:
+    import sqlite3
+
     now = [1_000_000.0]
+    path = tmp_path / "state.sqlite3"
     prepare_state_dir(tmp_path)
-    store = StateStore(tmp_path / "state.sqlite3", clock=lambda: now[0])
+    store = StateStore(path, clock=lambda: now[0])
     await store.open()
     try:
         await store.audit("old", None, {})
         now[0] += 40 * 86400
         await store.audit("new", None, {})
         await store.purge_audit(30)
-        import aiosqlite
-
-        async with aiosqlite.connect(tmp_path / "state.sqlite3") as db:
-            rows = await (await db.execute("SELECT event FROM audit")).fetchall()
-        assert [r[0] for r in rows] == ["new"]
     finally:
         await store.close()
+    # Inspect with sync sqlite after close so aiosqlite worker threads are gone.
+    with sqlite3.connect(path) as db:
+        rows = db.execute("SELECT event FROM audit").fetchall()
+    assert [r[0] for r in rows] == ["new"]
 
 
 async def test_verification_records_roundtrip(tmp_path: Path) -> None:
