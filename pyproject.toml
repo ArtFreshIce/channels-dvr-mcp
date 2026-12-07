@@ -1,0 +1,143 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "channels-dvr-mcp"
+dynamic = ["version"]
+description = "Independent, read-only-by-default MCP server for Channels DVR: search recordings and the guide, inspect jobs and passes, and preview series passes safely."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "Art Thomas" }]
+keywords = ["mcp", "model-context-protocol", "channels-dvr", "dvr", "fastmcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Video",
+  "Typing :: Typed",
+]
+dependencies = [
+  "fastmcp>=4.2,<5",
+  "pydantic>=2.9,<3",
+  "pydantic-settings>=2.6,<3",
+  "httpx>=0.27,<1",
+  "aiosqlite>=0.20,<1",
+  "tzdata>=2024.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/ArtFreshIce/channels-dvr-mcp"
+Documentation = "https://github.com/ArtFreshIce/channels-dvr-mcp/tree/main/docs"
+Issues = "https://github.com/ArtFreshIce/channels-dvr-mcp/issues"
+Changelog = "https://github.com/ArtFreshIce/channels-dvr-mcp/blob/main/CHANGELOG.md"
+
+[project.scripts]
+channels-dvr-mcp = "channels_dvr_mcp.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=5",
+  "respx>=0.21",
+  "hypothesis>=6.112",
+  "ruff>=0.7",
+  "mypy>=1.13",
+  "pip-audit>=2.7",
+]
+
+[tool.hatch.version]
+path = "src/channels_dvr_mcp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/channels_dvr_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "src/channels_dvr_mcp",
+  "docs",
+  "tests",
+  "DESIGN.md",
+  "README.md",
+  "LICENSE",
+  "THIRD_PARTY_NOTICES.md",
+  "SECURITY.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "SUPPORT.md",
+  "CHANGELOG.md",
+  "config.example.toml",
+  ".env.example",
+  "Dockerfile",
+  "compose.yaml",
+]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/channels_dvr_mcp/contracts/manifest.json" = "channels_dvr_mcp/contracts/manifest.json"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF", "PT", "ASYNC", "T20", "PL"]
+ignore = [
+  "PLR2004",  # magic values in comparisons are fine for protocol constants
+  "PLR0913",  # explicit keyword-heavy service signatures are intentional
+  "PLR0911",
+  "PLR0912",
+  "PLR0915",
+  "PLR0917",  # MCP tool signatures are keyword-oriented by nature
+  "PLC0415",  # a few deliberate local imports break import cycles / defer heavy imports
+  "S101",     # asserts are used in tests only; app code avoids them
+  "RUF012",
+  "E501",     # the formatter owns line length; long strings/comments are allowed
+  "UP046",    # keep classic Generic[T] for broad pydantic compatibility
+  "UP047",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLC0415", "T20", "PLW0603", "B011"]
+"src/channels_dvr_mcp/cli.py" = ["T20"]
+"src/channels_dvr_mcp/fake_dvr.py" = ["S104"]
+"src/channels_dvr_mcp/config.py" = ["S105"]  # Action.CREATE_PASS etc. are enum names, not secrets
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["channels_dvr_mcp"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["fastmcp.*", "mcp_types.*", "respx.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+  "live: requires a designated live Channels DVR (opt in with CHANNELS_LIVE_TESTS=1)",
+]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.coverage.run]
+branch = true
+source = ["channels_dvr_mcp"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]

@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Local config, secrets, and state
+.env
+.env.*
+!.env.example
+config.dev.toml
+config.local.toml
+*.pem
+*.key
+.state/
+.state/
+.channels-mcp/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Captures and household data (never commit)
+captures/
+*.har
+fixtures-live/

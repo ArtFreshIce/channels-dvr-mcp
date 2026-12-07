@@ -1,0 +1,9 @@
+# Default owner — update if maintainers change.
+* @ArtFreshIce
+
+/src/channels_dvr_mcp/auth.py @ArtFreshIce
+/src/channels_dvr_mcp/netpolicy.py @ArtFreshIce
+/src/channels_dvr_mcp/api/routes.py @ArtFreshIce
+/src/channels_dvr_mcp/services/approval.py @ArtFreshIce
+/Dockerfile @ArtFreshIce
+/.github/ @ArtFreshIce

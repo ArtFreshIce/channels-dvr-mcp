@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ArtFreshIce/channels-dvr-mcp/security/advisories/new
+    about: Private vulnerability reporting (see SECURITY.md)
+  - name: Support / questions
+    url: https://github.com/ArtFreshIce/channels-dvr-mcp/blob/main/SUPPORT.md
+    about: Where to ask non-bug questions

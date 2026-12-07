@@ -1,0 +1,38 @@
+name: API compatibility
+description: Report DVR build differences or adapter mismatches
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach household recordings, guide dumps, or raw HAR files with identifying data.
+  - type: input
+    id: dvr_build
+    attributes:
+      label: Channels DVR build / version (from UI)
+    validations:
+      required: true
+  - type: input
+    id: profile
+    attributes:
+      label: private_api_profile (if any)
+      placeholder: community-2026-12
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - Public API reads
+        - Passes / rules
+        - Guide
+        - Rule test / create pass
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What differed from expected shapes?
+      description: Field names, types, status codes — sanitized examples only.
+    validations:
+      required: true

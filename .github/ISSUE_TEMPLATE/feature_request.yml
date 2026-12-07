@@ -1,0 +1,29 @@
+name: Feature request
+description: Propose an enhancement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: API evidence
+      description: If this needs a new Channels endpoint, link docs or community evidence (DESIGN.md §3/§11).
+  - type: checkboxes
+    id: gates
+    attributes:
+      label: Understanding
+      options:
+        - label: I understand unverified write/destructive adapters will not be registered from a name alone.
+          required: true

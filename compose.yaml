@@ -1,0 +1,39 @@
+# Template for Synology Container Manager / Docker Compose.
+# Replace OWNER/VERSION before production use. Terminate TLS on a host proxy
+# that forwards to 127.0.0.1:8101. Do not publish DVR port 8089.
+
+services:
+  channels-mcp:
+    image: ghcr.io/artfreshice/channels-dvr-mcp:0.1.0
+    platform: linux/amd64
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    volumes:
+      - ./config.toml:/etc/channels-mcp/config.toml:ro
+      - ./state:/var/lib/channels-mcp
+    command: ["--config", "/etc/channels-mcp/config.toml", "--transport", "http"]
+    ports:
+      - "127.0.0.1:8101:8101"
+    environment:
+      CHANNELS_BIND_HOST: "0.0.0.0"
+      CHANNELS_ENABLE_WRITES: "false"
+      CHANNELS_ENABLE_DESTRUCTIVE: "false"
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "channels-dvr-mcp", "healthcheck", "--local"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

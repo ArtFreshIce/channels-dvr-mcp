@@ -1,0 +1,27 @@
+# Example configuration for local development with the synthetic fake DVR.
+# Copy to config.dev.toml (gitignored) and adjust. Never commit real secrets,
+# household DVR metadata, or production OIDC settings with private keys.
+
+dvr_url = "http://127.0.0.1:18089"
+# allowed_dvr_ips may be omitted when every resolved address is loopback.
+transport = "stdio"
+log_level = "INFO"
+
+# Writes stay off until you intentionally enable them and run `verify`.
+enable_writes = false
+enable_destructive = false
+# allowed_actions = ["create_pass"]
+# private_api_profile = "community-2026-12"
+# state_dir = "./.state"
+
+# --- HTTP / NAS mode (uncomment and complete; refuses to start if incomplete) ---
+# transport = "http"
+# bind_host = "127.0.0.1"
+# port = 8101
+# public_url = "https://mcp.example.internal/mcp"
+# oidc_issuer = "https://idp.example"
+# oidc_audience = "channels-dvr-mcp"
+# oidc_algorithms = ["RS256", "ES256"]
+# allowed_hosts = ["mcp.example.internal"]
+# allowed_origins = ["https://mcp.example.internal"]
+# trusted_proxies = []

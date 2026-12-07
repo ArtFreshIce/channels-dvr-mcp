@@ -1,0 +1,526 @@
+{
+  "manifest_version": 1,
+  "adapter_version": "0.1.0",
+  "evidence_levels": {
+    "D": "documented by the vendor; not runtime-verified",
+    "C": "community evidenced; unstable contract",
+    "H": "hypothesis; no executable adapter",
+    "V": "locally verified against a named DVR build"
+  },
+  "profiles": {
+    "community-2026-12": {
+      "description": "Community-evidenced private endpoints (passes, guide, rule test, create pass).",
+      "evidence": "C",
+      "capabilities": [
+        "passes_read",
+        "guide",
+        "duplicate_history",
+        "preview",
+        "create_pass"
+      ],
+      "verified_builds": [],
+      "verification": "Project verification is empty. Operators attest to their own DVR with `channels-dvr-mcp verify` (docs/security.md)."
+    }
+  },
+  "unregistered_actions": {
+    "update_pass": "H: method, path, body and side effects not established",
+    "delete_pass": "H: method, path, body and side effects not established",
+    "schedule_airing": "H: no schedule-one-airing endpoint evidenced",
+    "cancel_job": "H: no job cancel endpoint evidenced",
+    "trash_recording": "C-partial: DELETE /dvr/files/{id} is reported, but trash vs permanent semantics are unverified; deliberately unregistered"
+  },
+  "operations": [
+    {
+      "id": "shows.list",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/shows/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/shows",
+      "query_schema": {
+        "sort": "alpha|date_added|date_released|date_watched|date_updated",
+        "order": "asc|desc"
+      },
+      "body_schema": null,
+      "response_schema": "array<ShowWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": null
+    },
+    {
+      "id": "shows.get",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/shows/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/shows/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "ShowWire",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": null
+    },
+    {
+      "id": "shows.episodes",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/shows/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/shows/{id}/episodes",
+      "query_schema": {
+        "source": "recordings|imports|playon-cloud|stream-links|stream-files",
+        "watched": "bool",
+        "favorited": "bool",
+        "verified": "bool",
+        "sort": "string",
+        "order": "asc|desc"
+      },
+      "body_schema": null,
+      "response_schema": "array<RecordingWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": null
+    },
+    {
+      "id": "episodes.list",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/episodes/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/episodes",
+      "query_schema": {
+        "source": "recordings|imports|playon-cloud|stream-links|stream-files",
+        "watched": "bool",
+        "favorited": "bool",
+        "verified": "bool",
+        "sort": "string",
+        "order": "asc|desc"
+      },
+      "body_schema": null,
+      "response_schema": "array<RecordingWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": "library episodes include imports; adapter always sends source=recordings"
+    },
+    {
+      "id": "episodes.get",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/episodes/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/episodes/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "RecordingWire",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": "by-id lookup cannot distinguish imports from recordings"
+    },
+    {
+      "id": "movies.list",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/movies/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/movies",
+      "query_schema": {
+        "source": "recordings|imports|playon-cloud|stream-links|stream-files",
+        "watched": "bool",
+        "favorited": "bool",
+        "verified": "bool",
+        "sort": "string",
+        "order": "asc|desc"
+      },
+      "body_schema": null,
+      "response_schema": "array<RecordingWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": null
+    },
+    {
+      "id": "movies.get",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/movies/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/movies/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "RecordingWire",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": null
+    },
+    {
+      "id": "jobs.list",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/jobs/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/jobs",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "array<JobWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": null
+    },
+    {
+      "id": "jobs.get",
+      "evidence": "D",
+      "source_urls": [
+        "https://getchannels.com/docs/server-api/resources/jobs/"
+      ],
+      "method": "GET",
+      "path": "/api/v1/jobs/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "JobWire",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": null
+    },
+    {
+      "id": "rules.list",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/api-available/4563"
+      ],
+      "method": "GET",
+      "path": "/dvr/rules",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "array<PassWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": "opaque id mapping unverified"
+    },
+    {
+      "id": "rules.get",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/duplicate-recordings-same-day-different-channel/31113"
+      ],
+      "method": "GET",
+      "path": "/dvr/rules/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "PassWire",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "http_404"
+      ],
+      "notes": "registered, not used by v0.1 tools"
+    },
+    {
+      "id": "programs.list",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/database-questions/33572"
+      ],
+      "method": "GET",
+      "path": "/dvr/programs",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "array<object>; only ProgramID consumed",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": "schema needs a captured fixture; used conservatively for duplicate evidence"
+    },
+    {
+      "id": "guide.get",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/xmltv-from-channels/21679/4",
+        "https://community.getchannels.com/t/api-request-through-home-assistant/47236"
+      ],
+      "method": "GET",
+      "path": "/devices/ANY/guide",
+      "query_schema": {
+        "time": "epoch seconds",
+        "duration": "seconds"
+      },
+      "body_schema": null,
+      "response_schema": "array<GuideGroupWire>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "partial_window"
+      ],
+      "notes": "fetched in chunks of at most 8 hours"
+    },
+    {
+      "id": "status.get",
+      "evidence": "H",
+      "source_urls": [],
+      "method": "GET",
+      "path": "/status",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "object with optional version string",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "http_404",
+        "non_json"
+      ],
+      "notes": "best-effort build probe; only ever used to invalidate a verification record"
+    },
+    {
+      "id": "rules.test",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/picking-the-correct-tvc-guide-stationid-for-a-channel/32068"
+      ],
+      "method": "POST",
+      "path": "/dvr/rules/test",
+      "query_schema": {},
+      "body_schema": {
+        "Name": "string",
+        "EQ": {
+          "SeriesID": "string",
+          "Tags": "string (optional)"
+        },
+        "PaddingStart": "int seconds",
+        "PaddingEnd": "int seconds"
+      },
+      "response_schema": "array<GuideAiringWire>",
+      "side_effect": "preview_unverified",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503"
+      ],
+      "notes": "disabled until the local non-mutation check passes (docs/security.md)"
+    },
+    {
+      "id": "rules.new",
+      "evidence": "C",
+      "source_urls": [
+        "https://community.getchannels.com/t/remote-series-pass-modification/26393"
+      ],
+      "method": "POST",
+      "path": "/dvr/rules/new",
+      "query_schema": {},
+      "body_schema": {
+        "Name": "string",
+        "EQ": {
+          "SeriesID": "string",
+          "Tags": "string (optional)"
+        },
+        "PaddingStart": "int seconds",
+        "PaddingEnd": "int seconds"
+      },
+      "response_schema": "opaque; success is proven by re-reading /dvr/rules",
+      "side_effect": "write",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.1.0",
+      "failure_cases": [
+        "empty_list",
+        "missing_fields",
+        "unknown_additive_fields",
+        "wrong_types",
+        "html_error_page",
+        "malformed_json",
+        "oversized_body",
+        "http_429_503",
+        "timeout_after_dispatch"
+      ],
+      "notes": "never retried; outcome verified by re-listing passes"
+    }
+  ]
+}
