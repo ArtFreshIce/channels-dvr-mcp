@@ -469,10 +469,16 @@ class StateStore:
 
     async def finish_operation(
         self, operation_id: str, state: str, result: dict[str, Any] | None
-    ) -> None:
+    ) -> bool:
+        """Transition an operation out of ``executing``/``unknown``. Returns whether a row moved.
+
+        Terminal outcomes cannot be overwritten by a late finish (CAS), so reconcile vs CLI
+        resolve cannot clobber each other arbitrarily.
+        """
         async with self._tx() as db:
-            await db.execute(
-                "UPDATE operations SET state=?, result_json=?, updated_at=? WHERE id=?",
+            cur = await db.execute(
+                "UPDATE operations SET state=?, result_json=?, updated_at=? "
+                "WHERE id=? AND state IN ('executing','unknown')",
                 (
                     state,
                     canonical_json(result) if result is not None else None,
@@ -480,6 +486,7 @@ class StateStore:
                     operation_id,
                 ),
             )
+            return cur.rowcount == 1
 
     async def find_operation(self, principal: str, idempotency_key: str) -> OperationRow | None:
         async with (

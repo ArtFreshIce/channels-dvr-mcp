@@ -36,12 +36,13 @@ Capabilities report `verification: "local"` when gated by your record. Project-l
 ## Approval
 
 ```bash
-channels-dvr-mcp plans
-channels-dvr-mcp show <plan_id>
-channels-dvr-mcp approve <plan_id>   # requires interactive TTY
-channels-dvr-mcp reject <plan_id>
+channels-dvr-mcp --config /path/to/same-config.toml plans
+channels-dvr-mcp --config /path/to/same-config.toml show <plan_id>
+channels-dvr-mcp --config /path/to/same-config.toml approve <plan_id>   # interactive TTY
+channels-dvr-mcp --config /path/to/same-config.toml reject <plan_id>
 ```
 
+Use the **same** config (especially `state_dir` and `dvr_url`) as the running MCP server.
 Models cannot approve. Destructive approval (future) requires typing `DELETE <kind> <id>` or `CANCEL job <id>`.
 
 ## Reporting vulnerabilities

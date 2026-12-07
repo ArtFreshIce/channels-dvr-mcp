@@ -107,10 +107,12 @@ class CapabilityRegistry:
         return self._settings.private_api_profile is not None and self.is_verified(CAP_PREVIEW)
 
     def observed_defaults(self) -> dict[str, Any] | None:
-        """Unsupported fields observed on the pass the operator's verification created."""
+        """Retention-like defaults observed on the pass the operator's verification created."""
+        from .private import sanitize_observed_defaults
+
         for rec in self._valid_records():
             if CAP_CREATE in rec.capabilities:
-                return rec.observed_defaults
+                return sanitize_observed_defaults(rec.observed_defaults)
         return None
 
     @property

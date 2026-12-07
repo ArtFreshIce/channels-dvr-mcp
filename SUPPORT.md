@@ -6,11 +6,12 @@ This is a volunteer open-source project. There is no paid support contract.
 
 | Topic | Where |
 | --- | --- |
-| Usage questions, configuration, MCP client setup | [GitHub Discussions](https://github.com/ArtFreshIce/channels-dvr-mcp/discussions) (or Issues if Discussions are disabled) |
+| Usage questions, configuration, MCP client setup | [GitHub Issues](https://github.com/ArtFreshIce/channels-dvr-mcp/issues) (use a clear title; Discussions may be enabled later) |
 | Bugs | [Bug report](https://github.com/ArtFreshIce/channels-dvr-mcp/issues/new?template=bug_report.yml) |
 | API / DVR compatibility | [Compatibility report](https://github.com/ArtFreshIce/channels-dvr-mcp/issues/new?template=compatibility.yml) |
 | Feature ideas | [Feature request](https://github.com/ArtFreshIce/channels-dvr-mcp/issues/new?template=feature_request.yml) |
 | Security vulnerabilities | [SECURITY.md](SECURITY.md) (private advisory) |
+| Code of Conduct | Repository owner [@ArtFreshIce](https://github.com/ArtFreshIce) via private GitHub Security Advisory marked “Code of Conduct” |
 
 ## Before opening an issue
 

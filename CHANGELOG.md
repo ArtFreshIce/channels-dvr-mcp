@@ -9,6 +9,24 @@ Public MCP tool names and input schemas are API contracts. Additive optional
 fields may appear in a minor release; renamed tools, changed IDs, newly required
 parameters, or changed destructive semantics require a major release after 1.0.
 
+## [Unreleased]
+
+### Fixed
+
+- Create-pass postcondition re-read failures no longer leave operations stuck in `executing`
+  (which blocked all further writes until restart).
+- Transient DNS failures during periodic re-resolve no longer poison the DVR client; only
+  allowlist/rebinding violations fail closed.
+- Connect failures force a DNS refresh on the next request.
+- `trusted_proxies` rejects wildcards (same rule as Host/Origin allowlists).
+- Verification `observed_defaults` exposed to MCP are allowlisted to retention-like keys and
+  drop path/URL-shaped values.
+- `finish_operation` is CAS-guarded so terminal outcomes are not overwritten.
+- Approval command text includes `--config <same-config-as-server>` so operators hit the
+  same state database as the server.
+- Compose image tag aligned to git tags (`v0.1.0`); release workflow drops `:latest`, fails
+  closed on PyPI, and attaches an SBOM.
+
 ## [0.1.0] — 2026-12-07
 
 ### Added

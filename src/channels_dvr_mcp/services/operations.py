@@ -275,7 +275,14 @@ class OperationsService:
         out["execution_available"] = bool(result.get("executable")) and not exec_blockers
         out["execution_blockers"] = exec_blockers
         if result.get("plan_id") and state == "prepared":
-            out["approval_command"] = f"channels-dvr-mcp approve {result['plan_id']}"
+            # Same --config / CHANNELS_* as the server is required so state_dir matches.
+            out["approval_command"] = (
+                f"channels-dvr-mcp --config <same-config-as-server> approve {result['plan_id']}"
+            )
+            out["approval_hint"] = (
+                "Run approve with the same configuration file or CHANNELS_* environment the "
+                "MCP server uses (especially state_dir and dvr_url)."
+            )
         return out
 
     async def _preview(self, body: dict[str, Any], change: CreatePassInput) -> dict[str, Any]:
@@ -546,7 +553,11 @@ class OperationsService:
                 ErrorCode.APPROVAL_REQUIRED,
                 "The operator has not approved this plan. Ask the operator to run the approve "
                 "command shown in the plan.",
-                details={"approval_command": f"channels-dvr-mcp approve {plan.id}"},
+                details={
+                    "approval_command": (
+                        f"channels-dvr-mcp --config <same-config-as-server> approve {plan.id}"
+                    )
+                },
             )
         if plan.state in ("expired", "rejected", "consumed"):
             raise ChannelsError(
@@ -588,35 +599,55 @@ class OperationsService:
         state = "unknown"
         extra: dict[str, Any] = {}
         try:
-            await self._private.create_rule(body, grant)
-        except OutcomeUnknownError as exc:
-            extra["message"] = exc.message
+            try:
+                await self._private.create_rule(body, grant)
+            except OutcomeUnknownError as exc:
+                extra["message"] = exc.message
+            except ChannelsError as exc:
+                # Definite pre-send / rejection failures: create never applied.
+                state = "failed"
+                extra = {"error": {"code": exc.code.value, "message": exc.message}}
+            else:
+                # Create was dispatched; postcondition failures must stay unknown, never leave
+                # the journal stuck in ``executing`` (that blocks all further writes).
+                try:
+                    found = await self._find_created(context)
+                except ChannelsError as exc:
+                    extra = {
+                        "message": (
+                            "Create was sent but the postcondition re-read failed; "
+                            f"outcome unknown ({exc.code.value})."
+                        )
+                    }
+                else:
+                    if found is not None:
+                        state = "succeeded"
+                        extra = {
+                            "resulting_pass": to_pass(found[0]).model_dump(mode="json"),
+                            "evidence": {
+                                "verified_by_reread": True,
+                                "matching_new_passes": found[1],
+                            },
+                        }
+                    else:
+                        extra = {
+                            "message": (
+                                "The DVR accepted the request but the new pass was not found on "
+                                "re-read; outcome unknown."
+                            )
+                        }
+            self._passes.invalidate()
+            result = {**context, **extra}
+            await asyncio.shield(store.finish_operation(op.id, state, result))
         except asyncio.CancelledError:
             await asyncio.shield(
                 store.finish_operation(
-                    op.id, "unknown", {**context, "message": "cancelled after dispatch"}
+                    op.id,
+                    "unknown",
+                    {**context, "message": "cancelled after dispatch"},
                 )
             )
             raise
-        except ChannelsError as exc:
-            state = "failed"
-            extra = {"error": {"code": exc.code.value, "message": exc.message}}
-        else:
-            found = await self._find_created(context)
-            if found is not None:
-                state = "succeeded"
-                extra = {
-                    "resulting_pass": to_pass(found[0]).model_dump(mode="json"),
-                    "evidence": {"verified_by_reread": True, "matching_new_passes": found[1]},
-                }
-            else:
-                extra = {
-                    "message": "The DVR accepted the request but the new pass was not found on "
-                    "re-read; outcome unknown."
-                }
-        self._passes.invalidate()
-        result = {**context, **extra}
-        await asyncio.shield(store.finish_operation(op.id, state, result))
         await self._audit(
             "execute_result", principal, operation_id=op.id, state=state, plan_id=plan.id
         )

@@ -15,7 +15,7 @@ from typing import Any
 
 from ..api.capabilities import ADAPTER_VERSION, CAP_CREATE, CAP_PREVIEW
 from ..api.client import DvrClient, WriteGrant
-from ..api.private import PrivateApi, criteria_fingerprint
+from ..api.private import PrivateApi, criteria_fingerprint, sanitize_observed_defaults
 from ..api.public import PublicApi
 from ..config import Settings
 from ..errors import ChannelsError, ErrorCode
@@ -156,7 +156,7 @@ async def run_verification(
         report.say(
             "ACTION remove that disposable pass in the Channels UI (this tool never deletes)"
         )
-        report.observed_defaults = created[0].unsupported_values
+        report.observed_defaults = sanitize_observed_defaults(created[0].unsupported_values)
         report.disposable_pass_name = name
         report.capabilities.append(CAP_CREATE)
         report.say(

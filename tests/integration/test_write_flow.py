@@ -111,7 +111,10 @@ async def test_verified_plan_is_executable_with_server_preview(h: Harness) -> No
     assert plan["preview"]["mode"] == "server_rule_test"
     assert plan["preview"]["match_count"] > 0
     assert plan["retention"]["known"] is True
-    assert plan["approval_command"] == f"channels-dvr-mcp approve {plan['plan_id']}"
+    assert plan["approval_command"] == (
+        f"channels-dvr-mcp --config <same-config-as-server> approve {plan['plan_id']}"
+    )
+    assert "state_dir" in plan["approval_hint"]
     assert plan["execution_available"] is True
     assert plan["diff"]["before"] is None
 

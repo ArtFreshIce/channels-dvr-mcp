@@ -168,6 +168,15 @@ def discover_jwks_uri(settings: Settings, client: httpx.Client | None = None) ->
     jwks = doc.get("jwks_uri")
     if not isinstance(jwks, str) or urlsplit(jwks).scheme != "https":
         raise ConfigError("OIDC discovery did not provide an https jwks_uri.")
+    jwks_host = urlsplit(jwks).hostname or ""
+    if client is None and not _address_ok(jwks_host, settings.oidc_allow_private_network):
+        raise ConfigError(
+            "discovered jwks_uri resolves to a private/forbidden address; set "
+            "oidc_jwks_uri explicitly or oidc_allow_private_network=true for a trusted IdP."
+        )
+    # Re-check issuer DNS after the fetch to shrink the TOCTOU window (DESIGN §9.2 residual).
+    if client is None and not _address_ok(host, settings.oidc_allow_private_network):
+        raise ConfigError("oidc_issuer DNS changed during discovery; refusing to continue.")
     return jwks
 
 

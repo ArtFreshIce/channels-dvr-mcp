@@ -105,6 +105,20 @@ async def test_dns_change_after_start_poisons_the_client(env: Env) -> None:
     assert len(env.requests) == sent
 
 
+async def test_transient_dns_failure_keeps_last_validated_address(env: Env) -> None:
+    client = make_client(env)
+    await client.start()
+    await client.request("jobs.list")
+
+    async def boom(host: str, port: int) -> list[str]:
+        raise OSError("resolver down")
+
+    client.resolver = boom
+    env.now += 61
+    await client.request("jobs.list")  # still uses 192.168.1.50
+    assert env.requests[-1].url.host == "192.168.1.50"
+
+
 async def test_dns_refresh_to_another_allowed_address_is_followed(env: Env) -> None:
     client = make_client(env)
     await client.start()

@@ -139,9 +139,11 @@ class Settings(BaseSettings):
                 "oidc_algorithms must be a non-empty subset of the asymmetric algorithms "
                 f"{sorted(ASYMMETRIC_ALGORITHMS)}."
             )
-        for entry in (*self.allowed_hosts, *self.allowed_origins):
+        for entry in (*self.allowed_hosts, *self.allowed_origins, *self.trusted_proxies):
             if _WILDCARD.search(entry):
-                raise ConfigError("allowed_hosts/allowed_origins must not contain wildcards.")
+                raise ConfigError(
+                    "allowed_hosts/allowed_origins/trusted_proxies must not contain wildcards."
+                )
         for url_field in ("oidc_issuer", "oidc_jwks_uri"):
             value = getattr(self, url_field)
             if value is not None and not _is_https_origin_or_path(value):

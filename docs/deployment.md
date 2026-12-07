@@ -38,11 +38,13 @@ Healthcheck uses `channels-dvr-mcp healthcheck --local` → `/healthz` so a down
 ## Release checklist (maintainers)
 
 - [ ] CI green on tag
-- [ ] Wheel/sdist + amd64 image published
-- [ ] SBOM + checksums + provenance attached
+- [ ] Wheel/sdist + amd64 image published (`ghcr.io/.../channels-dvr-mcp:vX.Y.Z`, no `:latest`)
+- [ ] SBOM (`dist/sbom.cdx.json`) + SHA256SUMS + image provenance attached
+- [ ] PyPI publish succeeded (release job fails closed if it does not)
 - [ ] Clean install smoke from published artifacts
 - [ ] Native DS918+ smoke (operator hardware)
 - [ ] Compatibility matrix updated honestly
+- [ ] Compose template digest/tag updated to the published release
 
 ## Rollback
 

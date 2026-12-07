@@ -27,7 +27,7 @@ from urllib.parse import quote
 import httpx
 
 from ..config import Settings
-from ..errors import ChannelsError, ErrorCode, OutcomeUnknownError
+from ..errors import ChannelsError, ConfigError, ErrorCode, OutcomeUnknownError
 from ..logging import LOGGER_NAME, log_event
 from ..netpolicy import (
     DvrTarget,
@@ -183,14 +183,46 @@ class DvrClient:
         if self.clock() - self._last_resolve >= RERESOLVE_SECONDS:
             try:
                 self._ips = await resolve_and_validate(self.target, self._networks, self.resolver)
-            except Exception:
-                self._poisoned = True
-                raise ChannelsError(
-                    ErrorCode.UPSTREAM_UNAVAILABLE,
-                    "DVR address changed outside allowed_dvr_ips; failing closed.",
-                    retryable=False,
-                ) from None
-            self._last_resolve = self.clock()
+                self._last_resolve = self.clock()
+            except ConfigError as exc:
+                detail = str(exc)
+                # Only allowlist / rebinding / bad address shapes are permanent poisons.
+                permanent = any(
+                    needle in detail
+                    for needle in (
+                        "outside allowed_dvr_ips",
+                        "not permitted",
+                        "unparsable address",
+                        "forbidden",
+                    )
+                )
+                if permanent:
+                    self._poisoned = True
+                    raise ChannelsError(
+                        ErrorCode.UPSTREAM_UNAVAILABLE,
+                        "DVR address changed outside allowed_dvr_ips; failing closed.",
+                        retryable=False,
+                    ) from None
+                log_event(_log, "dvr_reresolve_transient_failure", error_type="ConfigError")
+                if not self._ips:
+                    raise ChannelsError(
+                        ErrorCode.UPSTREAM_UNAVAILABLE,
+                        "DVR hostname could not be resolved.",
+                        retryable=True,
+                    ) from None
+            except Exception as exc:
+                # Unexpected resolver failures: keep last validated address when possible.
+                log_event(
+                    _log,
+                    "dvr_reresolve_transient_failure",
+                    error_type=type(exc).__name__,
+                )
+                if not self._ips:
+                    raise ChannelsError(
+                        ErrorCode.UPSTREAM_UNAVAILABLE,
+                        "DVR hostname could not be resolved.",
+                        retryable=True,
+                    ) from None
         return self._ips[0]
 
     # -- request construction -----------------------------------------------------------
@@ -342,6 +374,8 @@ class DvrClient:
                 last_error = ChannelsError(
                     ErrorCode.UPSTREAM_UNAVAILABLE, "DVR is unreachable or timed out."
                 )
+                if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+                    self._last_resolve = 0.0
                 log_event(
                     _log, "upstream_transport_error", endpoint=route.key, reason=type(exc).__name__
                 )
@@ -445,6 +479,9 @@ class DvrClient:
                     return await self._attempt(route, url, qs, json_body)
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
                 # Nothing was transmitted: a definite failure, safe to report as such.
+                # Force a DNS refresh on the next call (DESIGN §8) in case the DVR IP moved
+                # within the allowlist.
+                self._last_resolve = 0.0
                 raise ChannelsError(
                     ErrorCode.UPSTREAM_UNAVAILABLE, "DVR is unreachable; the write was not sent."
                 ) from None

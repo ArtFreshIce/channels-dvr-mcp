@@ -110,6 +110,7 @@ def test_settings_are_frozen() -> None:
         ({"oidc_algorithms": ["none"]}, "asymmetric"),
         ({"allowed_hosts": ["*.example.com"]}, "wildcards"),
         ({"allowed_origins": ["https://*.example.com"]}, "wildcards"),
+        ({"trusted_proxies": ["*"]}, "wildcards"),
         ({"oidc_issuer": "http://idp.example"}, "https"),
         ({"oidc_jwks_uri": "http://idp.example/jwks"}, "https"),
     ],

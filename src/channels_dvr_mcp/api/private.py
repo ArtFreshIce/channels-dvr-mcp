@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +25,8 @@ from .client import DvrClient, WriteGrant
 SUPPORTED_PASS_KEYS = frozenset({"ID", "id", "Name", "EQ", "Paused", "PaddingStart", "PaddingEnd"})
 SUPPORTED_EQ_KEYS = frozenset({"SeriesID", "Tags"})
 MAX_OBSERVED_VALUE_CHARS = 200
+# Only retention-like keys may be surfaced in MCP plan retention (never raw paths/URLs).
+_RETENTION_KEY = re.compile(r"^(Keep|Retention|Rerecord|Delete|Limit|Max|Min)", re.IGNORECASE)
 
 
 def _canon(value: Any) -> str:
@@ -109,6 +114,22 @@ def parse_pass(raw: Any) -> RawPass | None:
         fingerprint=criteria_fingerprint(series_id, tags) if series_id else None,
         unsupported_values=observed,
     )
+
+
+def sanitize_observed_defaults(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Allowlist retention-like keys and drop path/URL-shaped values before MCP exposure."""
+    out: dict[str, Any] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not _RETENTION_KEY.match(key):
+            continue
+        if isinstance(value, bool | int) or (isinstance(value, float) and math.isfinite(value)):
+            out[key] = value
+            continue
+        if isinstance(value, str) and len(value) <= 64:
+            if "/" in value or "\\" in value or "://" in value or "\x00" in value:
+                continue
+            out[key] = value
+    return out
 
 
 @dataclass(frozen=True)

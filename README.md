@@ -94,3 +94,7 @@ MIT — see [LICENSE](LICENSE). Third-party notices and credits: [THIRD_PARTY_NO
 - There is an unavoidable race with the Channels UI or other API clients during writes.
 - Stolen MCP bearer tokens work until expiry/revocation.
 - Read access reveals household viewing metadata — restrict who can call the server.
+
+## Contact
+
+Maintainer: [@ArtFreshIce](https://github.com/ArtFreshIce). Security reports: [SECURITY.md](SECURITY.md).
