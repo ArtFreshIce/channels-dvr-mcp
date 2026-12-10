@@ -13,6 +13,7 @@ parameters, or changed destructive semantics require a major release after 1.0.
 
 ### Added
 
+- Client setup guide (`docs/clients.md`) for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI.
 - `require_cli_approval` (default `true`). Set `false` with `transport=stdio` to allow execute
   after chat confirmation without a Terminal `approve` step (trusted local operator only).
 - Image-on-update helper: `update_pass` with only `patch.image_url` returns

@@ -2,6 +2,8 @@
 
 ## First session
 
+Connect Cursor, ChatGPT, Claude, or Gemini CLI with [clients.md](clients.md), then:
+
 1. Call `channels_capabilities` to see what this process can do.
 2. Call `channels_health` to confirm the DVR is reachable.
 3. Search with `channels_list_recordings` or `channels_list_shows`.

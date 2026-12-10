@@ -31,27 +31,7 @@ uv run channels-dvr-mcp fake-dvr --fake-port 18089
 uv run channels-dvr-mcp --config config.example.toml --transport stdio
 ```
 
-Example Cursor / Claude Desktop style config:
-
-```json
-{
-  "mcpServers": {
-    "channels-dvr": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/absolute/path/to/channels-dvr-mcp",
-        "run",
-        "channels-dvr-mcp",
-        "--config",
-        "/absolute/path/to/channels-dvr-mcp/config.example.toml",
-        "--transport",
-        "stdio"
-      ]
-    }
-  }
-}
-```
+Point Cursor, the ChatGPT desktop app, Claude Desktop, or Gemini CLI at that command. Ready-to-paste configs: [docs/clients.md](docs/clients.md).
 
 Against a real DVR, set `dvr_url` and (unless every resolved address is loopback) `allowed_dvr_ips`. See [docs/installation.md](docs/installation.md) and [docs/configuration.md](docs/configuration.md).
 
@@ -76,6 +56,7 @@ See [docs/deployment.md](docs/deployment.md) and `compose.yaml`. Production HTTP
 | Guide | Contents |
 | --- | --- |
 | [Installation](docs/installation.md) | macOS, Linux, Docker |
+| [Local apps](docs/clients.md) | Cursor, ChatGPT, Claude, Gemini CLI |
 | [User guide](docs/user-guide.md) | Typical workflows |
 | [Tools reference](docs/tools-reference.md) | Every MCP tool |
 | [Configuration](docs/configuration.md) | Settings reference |

@@ -56,10 +56,12 @@ Or use the Compose template in `compose.yaml` after replacing the image tag and 
 
 ## MCP host wiring
 
-The server speaks **stdio** by default. Configure your host to launch:
+The server speaks **stdio** by default. Local apps launch:
 
 ```text
-channels-dvr-mcp --config /path/to/config.toml --transport stdio
+uv --directory /path/to/channels-dvr-mcp run channels-dvr-mcp --config /path/to/config.toml --transport stdio
 ```
 
-No banners are written to stdout. Logs go to stderr.
+Paste-in steps for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI: [clients.md](clients.md).
+
+No banners are written to stdout. Logs go to stderr. ChatGPT on the web needs [HTTP mode](deployment.md) instead of this command.
