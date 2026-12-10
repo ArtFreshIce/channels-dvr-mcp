@@ -1,8 +1,9 @@
 """Operator verification harness (DESIGN.md section 11.1).
 
-Runs against the operator's *own designated test DVR*, from the local CLI only. It never
-deletes anything (pass deletion is unverified); the disposable pass created by
-``--exercise-create`` must be removed by the operator in the Channels UI.
+Runs against the operator's *own designated test DVR*, from the local CLI only. The
+harness never deletes (it avoids mutating beyond the optional disposable create);
+the pass created by ``--exercise-create`` must be removed by the operator in the
+Channels UI or via a separate approved ``delete_pass`` plan.
 """
 
 from __future__ import annotations
@@ -185,9 +186,7 @@ async def run_verification(
         )
         report.say(
             "note  write capabilities granted after create exercise: "
-            + ", ".join(
-                [CAP_CREATE, CAP_UPDATE, CAP_DELETE, CAP_SCHEDULE, CAP_CANCEL, CAP_TRASH]
-            )
+            + ", ".join([CAP_CREATE, CAP_UPDATE, CAP_DELETE, CAP_SCHEDULE, CAP_CANCEL, CAP_TRASH])
         )
 
     await store.add_verification(

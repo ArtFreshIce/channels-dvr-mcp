@@ -20,7 +20,16 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 EQ_MATCH_FIELDS = frozenset({"SeriesID", "Tags", "Cast", "Channel"})
 IN_MATCH_FIELDS = frozenset({"Title", "Summary", "Genres", "Time", "Cast", "Channel"})
 GT_LT_MATCH_FIELDS = frozenset(
-    {"OriginalDate", "Time", "SeasonNumber", "EpisodeNumber", "Channel", "SeriesID", "Title", "Duration"}
+    {
+        "OriginalDate",
+        "Time",
+        "SeasonNumber",
+        "EpisodeNumber",
+        "Channel",
+        "SeriesID",
+        "Title",
+        "Duration",
+    }
 )
 MAX_MATCH_VALUE_CHARS = 200
 MAX_MATCH_LIST_ITEMS = 20

@@ -15,6 +15,16 @@ parameters, or changed destructive semantics require a major release after 1.0.
 
 - `require_cli_approval` (default `true`). Set `false` with `transport=stdio` to allow execute
   after chat confirmation without a Terminal `approve` step (trusted local operator only).
+- Image-on-update helper: `update_pass` with only `patch.image_url` returns
+  `status: image_requires_recreate` and a `recreate_suggestion` (delete + create payloads).
+  Mixed patches apply non-image fields, ignore artwork on PUT, and attach the same suggestion.
+
+### Changed
+
+- Fake DVR PUT `/dvr/rules/{id}` preserves prior `Image` (create-only artwork, matching live
+  Channels behavior).
+- Pass `match` patches merge operators instead of replacing the whole criteria block.
+- Docs and Cursor agent rules describe chat vs CLI approval and create-only artwork.
 
 ## [0.3.0] — 2026-12-10
 

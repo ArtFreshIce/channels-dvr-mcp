@@ -53,14 +53,27 @@ If preparation reports `executable=false`, read the blockers — do not invent w
 
 Never retry with a new idempotency key hoping to “finish” the create. Use `channels_get_operation`, then the operator `resolve` CLI after inspecting the DVR UI if needed.
 
-## Other write actions (0.3.0)
+## Other write actions (0.3.0+)
 
 After `verify --exercise-create`, the same prepare → approve → execute flow supports:
 
-- `update_pass` — patch name/padding/pause/criteria/retention/`image_url` (needs `expected_revision`)
+- `update_pass` — patch name/padding/pause/criteria/retention (needs `expected_revision`)
 - `delete_pass` — remove a pass (destructive confirmation phrase)
 - `schedule_airing` — one-shot job from a guide `airing_ref`
 - `cancel_job` — cancel a scheduled job (destructive)
 - `trash_recording` — move an unlocked episode to Channels Trash (destructive; movies refused while lock is unknown)
 
 Use `channels_list_pass_matches` with a pass id to see guide matches for an existing pass (requires verified preview).
+
+## Pass artwork (`image_url`)
+
+Channels DVR stores pass `Image` on **create only** (`POST /dvr/rules/new`). A PUT update does not
+persist artwork changes.
+
+- Prefer setting `image_url` when calling `create_pass`.
+- An `update_pass` patch that only sets `image_url` returns `status: image_requires_recreate` (no
+  plan). The response includes `recreate_suggestion` with ready `delete_pass` and `create_pass`
+  payloads (criteria/retention carried over). Confirm with the operator, then prepare/execute
+  delete and create in that order.
+- A mixed patch (e.g. `paused` + `image_url`) updates the non-image fields and attaches
+  `recreate_suggestion` plus warning `IMAGE_IGNORED_USE_RECREATE` for the artwork change.

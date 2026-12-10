@@ -10,7 +10,8 @@ log_level = "INFO"
 # Writes stay off until you intentionally enable them and run `verify`.
 enable_writes = false
 enable_destructive = false
-# allowed_actions = ["create_pass"]
+# require_cli_approval = true   # set false only for trusted local stdio (chat confirm)
+# allowed_actions = ["create_pass", "update_pass", "delete_pass", "schedule_airing", "cancel_job", "trash_recording"]
 # private_api_profile = "community-2026-12"
 # state_dir = "./.state"
 

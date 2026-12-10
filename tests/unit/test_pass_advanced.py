@@ -90,9 +90,7 @@ def test_parse_pass_advanced_summary_and_retention() -> None:
     assert raw.keep_num == 3
     assert raw.keep_only == "last"
     assert raw.has_unsupported_fields is False
-    assert raw.fingerprint == fingerprint_from_rule_body(
-        {"EQ": {}, "IN": {"Summary": "Ken Burns"}}
-    )
+    assert raw.fingerprint == fingerprint_from_rule_body({"EQ": {}, "IN": {"Summary": "Ken Burns"}})
 
 
 def test_series_fingerprint_stable_for_ops_shape() -> None:

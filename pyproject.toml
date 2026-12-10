@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "channels-dvr-mcp"
 dynamic = ["version"]
-description = "Independent, read-only-by-default MCP server for Channels DVR: search recordings and the guide, inspect jobs and passes, and preview series passes safely."
+description = "Independent, read-only-by-default MCP server for Channels DVR: search recordings and the guide, inspect jobs and passes, and plan gated writes (create/update/delete pass, schedule, cancel, trash)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"

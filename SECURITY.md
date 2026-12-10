@@ -4,12 +4,13 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
-| < 0.1 | No |
+| 0.3.x | Yes |
+| 0.2.x | Security fixes for 90 days after 0.3.0 when capacity allows |
+| < 0.2 | No |
 
-Security fixes are provided for the latest 0.1.x release. After a later minor
-replaces 0.1, the prior minor receives security fixes for at least 90 days
-when maintainer capacity allows; the support window is restated in each release.
+Security fixes are provided for the latest minor release line. Prior minors may
+receive security fixes for at least 90 days when maintainer capacity allows; the
+support window is restated in each release.
 
 ## Reporting a vulnerability
 

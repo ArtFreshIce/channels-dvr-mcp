@@ -1,13 +1,19 @@
 ---
-description: Chat-confirm DVR writes; no CLI approve when require_cli_approval=false
+description: Confirm Channels DVR writes safely (CLI approve or chat when configured)
 alwaysApply: true
 ---
 
 # Channels DVR write confirmation
 
-This deployment uses trusted local stdio (`require_cli_approval = false`).
+Before `channels_execute_change`, always show plan details (action, targets, diff/effects, risk).
 
-- Do **not** ask the user to run Terminal `approve` or paste approval tokens.
-- Before `channels_execute_change`, show plan details (action, targets, diff/effects, risk) and wait for an explicit chat yes.
-- For destructive actions (`delete_pass`, `cancel_job`, `trash_recording`), always get an explicit yes after showing what will be affected.
-- Flow: prepare → summarize in chat → user confirms → execute.
+- Check `channels_capabilities` / the plan's `approval_required` and `approval_command`.
+- When `approval_required` is true (default): the operator must run the Terminal `approve`
+  command from `approval_command`. Never ask them to paste approval tokens into chat.
+- When `approval_required` is false (`require_cli_approval = false`, trusted local stdio only):
+  do **not** ask for Terminal approve; wait for an explicit chat yes, then execute.
+- For destructive actions (`delete_pass`, `cancel_job`, `trash_recording`), always get an
+  explicit yes after showing what will be affected.
+- Flow: prepare → summarize → operator confirms (CLI or chat per config) → execute.
+- Prefer an appropriate `image_url` on **create_pass** (Channels only stores Image on create;
+  see pass-images rule). Image-only updates return `image_requires_recreate`.

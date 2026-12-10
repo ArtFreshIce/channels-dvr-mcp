@@ -27,15 +27,19 @@ def register_write_tools(mcp: FastMCP, app: App) -> None:
             "create_pass accepts a series_id and/or advanced match operators (eq/in/ne/ni/gt/lt) "
             "plus optional retention (keep_num, keep_only, limit, rerecord), image_url, and "
             "settings (padding, paused, priority, duplicates). update_pass needs pass_id, "
-            "expected_revision and a patch; delete_pass/cancel_job/trash_recording need ids plus "
-            "expected_revision; schedule_airing needs airing_ref from the guide. Returns the exact "
-            "diff, duplicate findings when relevant, a preview (preview.mode shows whether it came "
-            "from the DVR or is only a local estimate), retention implications, risk, expiry and "
-            "blockers. Nothing on the DVR changes. If approval_required is true, a human must "
-            "approve via the local CLI (approval_command); never ask the user to paste approval "
-            "tokens. If approval_required is false (trusted stdio), show the plan details and wait "
-            "for the operator's chat confirmation before channels_execute_change. Plans expire in "
-            "five minutes."
+            "expected_revision and a patch (name/pause/padding/match/retention). Pass artwork "
+            "(image_url) can only be set on create: an image-only update returns status "
+            "image_requires_recreate with recreate_suggestion (delete+create payloads); mixed "
+            "patches apply non-image fields and attach recreate_suggestion for artwork. "
+            "delete_pass/cancel_job/trash_recording need ids plus expected_revision; "
+            "schedule_airing needs airing_ref from the guide. Returns the exact diff, duplicate "
+            "findings when relevant, a preview (preview.mode shows whether it came from the DVR "
+            "or is only a local estimate), retention implications, risk, expiry and blockers. "
+            "Nothing on the DVR changes. If approval_required is true, a human must approve via "
+            "the local CLI (approval_command); never ask the user to paste approval tokens. If "
+            "approval_required is false (trusted stdio), show the plan details and wait for the "
+            "operator's chat confirmation before channels_execute_change. Plans expire in five "
+            "minutes."
         ),
         annotations={
             "readOnlyHint": False,
@@ -48,9 +52,14 @@ def register_write_tools(mcp: FastMCP, app: App) -> None:
     async def channels_prepare_change(change: ChangeInput) -> ToolResult:
         async def handler(p: Principal) -> tuple[Any, Any]:
             result = await app.operations.prepare(p, change)
-            warnings = []
+            warnings: list[str] = []
             if result.get("preview", {}).get("mode") == "local_estimate":
                 warnings.append("PREVIEW_IS_LOCAL_ESTIMATE")
+            for w in result.get("warnings") or []:
+                if isinstance(w, str) and w not in warnings:
+                    warnings.append(w)
+            if result.get("status") == "image_requires_recreate":
+                warnings.append("IMAGE_REQUIRES_RECREATE")
             return result, build_meta(
                 complete=bool(result.get("preview", {}).get("complete", True)),
                 warnings=warnings,

@@ -340,7 +340,8 @@ class FakeDvr:
         self._log(request, body)
         if not isinstance(body, dict):
             return Response(status_code=400)
-        airing = body.get("Airing") if isinstance(body.get("Airing"), dict) else {}
+        airing_raw = body.get("Airing")
+        airing: dict[str, Any] = dict(airing_raw) if isinstance(airing_raw, dict) else {}
         start = int(body.get("Time") or 0)
         duration = int(body.get("Duration") or 1800)
         job = {
@@ -547,7 +548,13 @@ class FakeDvr:
             self._log(request, body)
             for i, rule in enumerate(self.rules):
                 if str(rule.get("ID")) == rule_id and isinstance(body, dict):
+                    # Live Channels does not persist Image changes via PUT (create-only).
+                    prior_image = rule.get("Image")
                     updated = {**rule, **body, "ID": rule_id, "UpdatedAt": int(self.now * 1000)}
+                    if prior_image:
+                        updated["Image"] = prior_image
+                    else:
+                        updated.pop("Image", None)
                     self.rules[i] = updated
                     return Response(status_code=200)
             return Response(status_code=404)

@@ -10,7 +10,7 @@ This project is **unofficial** and not affiliated with, endorsed by, or supporte
 | --- | --- |
 | List/search shows, recordings, jobs | Available (documented Channels API) |
 | List passes, search guide, duplicate checks | Available (community-evidenced; enable private profile) |
-| Preview + create/update/delete pass, schedule, cancel, trash | Available only after local `verify --exercise-create` + write flags + CLI approval |
+| Preview + create/update/delete pass, schedule, cancel, trash | Available only after local `verify --exercise-create` + write flags + approval (CLI by default; optional chat confirm on trusted stdio) |
 | List guide matches for an existing pass | Available after local `verify` (preview) |
 | Authenticated Streamable HTTP for NAS | Available |
 | Project-verified live DVR builds | None yet — operators attest locally |
@@ -58,9 +58,11 @@ Against a real DVR, set `dvr_url` and (unless every resolved address is loopback
 ## Safety defaults
 
 - Read-only unless `enable_writes` is explicitly true.
-- Destructive actions require a separate flag and scope. Default deployments still use CLI
-  `approve`; trusted local stdio may set `require_cli_approval = false` and confirm in chat.
-- Models **cannot** approve plans. An operator runs `channels-dvr-mcp approve <plan_id>` on a TTY.
+- Destructive actions require a separate flag and scope. Default deployments use CLI `approve`;
+  trusted local stdio may set `require_cli_approval = false` and confirm in chat.
+- Models **cannot** approve plans. With CLI approval, an operator runs
+  `channels-dvr-mcp approve <plan_id>` on a TTY.
+- Pass artwork (`image_url`) is create-only on Channels; updates explain and suggest recreate.
 - Free-text titles/summaries/cast from the DVR are treated as untrusted data.
 - Filesystem paths, image URLs, and media URLs from the DVR are never returned to MCP clients.
 - The Channels DVR LAN API itself is unauthenticated; firewall port 8089.

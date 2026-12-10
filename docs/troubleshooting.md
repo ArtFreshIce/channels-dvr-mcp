@@ -17,14 +17,20 @@ Run `channels-dvr-mcp check-config`.
 ## `UNSUPPORTED_CAPABILITY`
 
 - Private tools need `private_api_profile`.
-- Writes need local `verify` plus flags/allowlist.
-- Unregistered actions (trash, cancel, …) always return this until implemented.
+- Writes need local `verify` plus flags/allowlist (`verify --exercise-create` unlocks the full write set).
 
 ## `WRITE_DISABLED` / `FORBIDDEN` / `APPROVAL_REQUIRED`
 
 - Writes default off.
 - HTTP tokens need intersecting scopes (`channels:write`, etc.).
-- Execute requires a consumed-once CLI approval on a non-expired plan.
+- When `require_cli_approval` is true (default), execute needs a consumed-once CLI approval on a
+  non-expired plan. When it is false (trusted stdio only), confirm the plan in chat instead.
+
+## `image_requires_recreate` / artwork did not change after update
+
+Channels does not persist pass `Image` on PUT. Use `create_pass` with `image_url`, or follow
+`recreate_suggestion` from prepare (`delete_pass` then `create_pass`). Do not treat a 2xx update
+as proof that artwork changed.
 
 ## `CURSOR_EXPIRED`
 

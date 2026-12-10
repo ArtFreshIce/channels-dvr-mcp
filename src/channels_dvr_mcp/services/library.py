@@ -25,6 +25,7 @@ def _revision(*parts: Any) -> str:
     blob = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:32]
 
+
 LIBRARY_TTL = 30.0
 JOBS_TTL = 10.0
 MAX_JOB_WINDOW = timedelta(days=31)
@@ -89,7 +90,9 @@ def to_job(wire: JobWire, zone: ZoneInfo | None, warnings: list[str]) -> Job:
         failed=wire.failed,
         error_summary=clean_text(wire.error, 300),
         program_id=wire.item.program_id if wire.item else None,
-        revision_hash=_revision(wire.id, wire.updated_at, wire.skipped, wire.failed, wire.start_time),
+        revision_hash=_revision(
+            wire.id, wire.updated_at, wire.skipped, wire.failed, wire.start_time
+        ),
     )
 
 

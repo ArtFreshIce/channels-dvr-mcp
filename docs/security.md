@@ -29,11 +29,16 @@ channels-dvr-mcp --config config.toml verify --series-id <GUIDE_SERIES_ID>
 channels-dvr-mcp --config config.toml verify --series-id <ID> --exercise-create
 ```
 
-Checks include read shape validation and a rule-test non-mutation snapshot. Create exercise never auto-deletes the disposable pass (deletion is unverified) — remove it in the Channels UI.
+Checks include read shape validation and a rule-test non-mutation snapshot. Create exercise never
+auto-deletes the disposable pass (the harness avoids delete during verify) — remove it in the
+Channels UI or with a separate approved `delete_pass` plan.
 
-Capabilities report `verification: "local"` when gated by your record. Project-level `verified_builds` in the manifest remains empty until maintainers commit sanitized evidence.
+Capabilities report `verification: "local"` when gated by your record. Project-level
+`verified_builds` in the manifest remains empty until maintainers commit sanitized evidence.
 
 ## Approval
+
+Default (`require_cli_approval = true`):
 
 ```bash
 channels-dvr-mcp --config /path/to/same-config.toml plans
@@ -43,7 +48,11 @@ channels-dvr-mcp --config /path/to/same-config.toml reject <plan_id>
 ```
 
 Use the **same** config (especially `state_dir` and `dvr_url`) as the running MCP server.
-Models cannot approve. Destructive approval (future) requires typing `DELETE <kind> <id>` or `CANCEL job <id>`.
+Models cannot approve. Destructive CLI approval requires typing `DELETE <kind> <id>`,
+`DELETE pass <id>`, or `CANCEL job <id>` as prompted.
+
+Trusted local stdio may set `require_cli_approval = false` so execute follows an explicit chat
+confirmation instead of Terminal approve. That mode is refused for HTTP transport.
 
 ## Reporting vulnerabilities
 

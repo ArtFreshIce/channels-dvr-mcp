@@ -51,7 +51,7 @@ Common paging inputs: `limit` (1–100, default 25), opaque `cursor`.
 | Action | Enabled in 0.3.0 when verified | Destructive |
 | --- | --- | --- |
 | `create_pass` | Yes (local verification); series or advanced `match` (`eq`/`in`/`ne`/`ni`/`gt`/`lt`) + optional retention/`image_url` | No |
-| `update_pass` | Yes; `pass_id` + `expected_revision` + `patch` | No |
+| `update_pass` | Yes; `pass_id` + `expected_revision` + `patch` (name/pause/padding/match/retention). Artwork via `image_url` is create-only: image-only → `image_requires_recreate` + `recreate_suggestion`; mixed → non-image update + suggestion | No |
 | `delete_pass` | Yes; `pass_id` + `expected_revision` | Yes |
 | `schedule_airing` | Yes; `airing_ref` from guide search | No |
 | `cancel_job` | Yes; `job_id` + `expected_revision` | Yes |

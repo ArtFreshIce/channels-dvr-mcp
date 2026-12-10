@@ -86,7 +86,9 @@ def _normalize_match_value(value: Any) -> str | list[str] | None:
     return None
 
 
-def _normalize_op_map(raw: Any, *, allowed: frozenset[str]) -> tuple[dict[str, str | list[str]], set[str]]:
+def _normalize_op_map(
+    raw: Any, *, allowed: frozenset[str]
+) -> tuple[dict[str, str | list[str]], set[str]]:
     """Return (normalized map, unsupported field markers)."""
     unsupported: set[str] = set()
     if raw is None:

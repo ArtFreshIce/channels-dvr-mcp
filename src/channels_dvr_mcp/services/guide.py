@@ -80,9 +80,7 @@ class GuideService:
         self._cache = cache
         self._pager = pager
 
-    async def resolve_airing_ref(
-        self, ref: str
-    ) -> tuple[str | None, GuideAiringWire, Airing]:
+    async def resolve_airing_ref(self, ref: str) -> tuple[str | None, GuideAiringWire, Airing]:
         """Resolve an ``airing_ref`` against the next 7 days of guide data."""
         now = datetime.now(UTC).replace(microsecond=0)
         pairs, _meta = await self.fetch_window(now, now + MAX_WINDOW, fresh=True)

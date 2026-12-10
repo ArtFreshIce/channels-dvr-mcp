@@ -1,0 +1,16 @@
+---
+description: Prefer artwork on create_pass; Image cannot be updated in place
+alwaysApply: true
+---
+
+# Pass images on create
+
+Unless the user says otherwise, every **new** pass (`create_pass`) should include an appropriate
+`image_url`.
+
+- Prefer Channels/TMS art from guide airings (`tmsimg.fancybits.co`) when it matches the pass subject.
+- Otherwise use a stable public https image (e.g. Wikimedia Commons) of the person/show.
+- Channels only persists `Image` on **create**, not on update. If artwork is missing or wrong,
+  use `update_pass` with `image_url` only when you need the adapter's `image_requires_recreate` /
+  `recreate_suggestion` helper (delete + create), or prepare those steps explicitly.
+- Skip artwork only when the user explicitly says no image / skip artwork.

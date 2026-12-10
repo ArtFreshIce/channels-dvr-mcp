@@ -2,7 +2,7 @@
 
 Version: 0.3 (implementation-aligned) · Research date: December 6, 2026 (America/New_York) · Review log: §16–§17
 
-Status: implementable and implementation-aligned. The architecture, read surface, preview/create workflow, operator approval, verification harness, authenticated Streamable HTTP, and open-source release packaging are specified here and shipped in `0.1.0`. Undocumented mutations remain deliberately gated pending tests on a designated Channels DVR installation. No live household DVR was accessed during research; compatibility claims are limited to the synthetic fake DVR and whatever an operator verifies locally (§11.1). This document specifies a project, not a certified security product.
+Status: implementable and implementation-aligned through `0.3.0` (reads, preview/create, update/delete/schedule/cancel/trash, pass matches, trusted-stdio chat approval option). Community-evidenced private mutations stay gated by local `verify` on a designated test DVR; the manifest still has no project-verified live build. Compatibility claims are limited to the synthetic fake DVR and whatever an operator verifies locally (§11.1). This document specifies a project, not a certified security product.
 
 ## 1. Goals, boundaries, and decisions
 
@@ -156,7 +156,7 @@ Known community / locally observed creation bodies (illustrative; still require 
 {"Name":"Ken Burns Documentaries","EQ":{},"IN":{"Summary":"Ken Burns"},"KeepNum":3,"KeepOnly":"last","Limit":3}
 ```
 
-The community maintainer specifies padding in seconds. Supported create fields are allowlisted (`EQ`/`IN`/`NE`/`NI` keys above, plus `KeepNum`/`KeepOnly`/`Limit`/`Rerecord`/`Priority`/`Duplicates`/`Paused`). Do not invent further field names. `Image`, `GT`, and `LT` are ignored on read and not sent on create. The test endpoint's returned airings are matches, not proof that all will be scheduled or recorded.
+The community maintainer specifies padding in seconds. Supported create fields are allowlisted (`EQ`/`IN`/`NE`/`NI`/`GT`/`LT` keys above, plus `KeepNum`/`KeepOnly`/`Limit`/`Rerecord`/`Priority`/`Duplicates`/`Paused`/`Image`). Do not invent further field names. `Image` is create-only on live Channels (PUT update does not persist artwork); the adapter surfaces `image_requires_recreate` / `recreate_suggestion` instead of a false success. The test endpoint's returned airings are matches, not proof that all will be scheduled or recorded.
 
 ## 4. Architecture and repository
 
@@ -178,7 +178,7 @@ src/channels_dvr_mcp/
   fake_dvr.py                          # synthetic upstream for demos and CI
   models/{wire,domain,tools}.py
   api/{client,public,private,capabilities,routes}.py
-  services/{library,guide,passes,duplicates,operations,approval,verify}.py
+  services/{library,guide,passes,duplicates,operations,write_actions,approval,verify}.py
   tools/{read,write,runtime}.py
   state/database.py                    # schema + migrations inline (user_version)
   contracts/manifest.json              # packaged with the wheel (importlib.resources)
@@ -238,6 +238,7 @@ Domain objects (all optional values are explicit null when unknown):
 | `channels_get_recording` | `kind:episode|movie, id:ID` | `Recording` plus bounded descriptive details (summary, genres, tags, cast, season/episode numbers, original air date) |
 | `channels_list_jobs` | `start?:RFC3339, end?:RFC3339, failed?:bool, limit?, cursor?` | `Page<Job>`; overlap interval `[start,end)`; max 31 days |
 | `channels_list_passes` | `query?:string, limit?, cursor?` | `Page<Pass>`; private API capability required |
+| `channels_list_pass_matches` | `pass_id:ID` | Guide matches via verified `POST /dvr/rules/test`; not a recording promise |
 | `channels_search_guide` | `query:string, start:RFC3339, end:RFC3339, channels?:ID[1..50], limit?, cursor?` | `Page<Airing>`; max 7 days, fetch in <=8-hour chunks; search title, summary, episode title, cast |
 | `channels_check_duplicates` | `program_id?:ID, series_id?:ID, title?:string, episode_title?:string, original_air_date?:date` | Evidence records with `exact|possible|unknown`, source and completeness; require at least program_id or title |
 | `channels_get_operation` | `operation_id:UUID` | Principal-bound operation status and sanitized result |
@@ -251,8 +252,8 @@ Use a single discriminated `channels_prepare_change` tool with `action` selectin
 
 | Action | Payload | Required enabled capability at execution |
 |---|---|---|
-| `create_pass` | `name:string[1..120], series_id?:ID, new_only?:bool, match?:{eq?,in?,ne?,ni?}, padding_start_seconds:int[0..3600]=0, padding_end_seconds:int[0..3600]=0, paused:bool=false, keep_num?, keep_only?, limit?, rerecord?, priority?, duplicates?` (requires `series_id` or non-empty `match`) | Verified pass creation + preview + duplicate evidence |
-| `update_pass` | `pass_id:ID, expected_revision:string, patch:{name?,paused?,padding_start_seconds?,padding_end_seconds?}` | Verified update method and preservation of unsupported fields |
+| `create_pass` | `name:string[1..120], series_id?:ID, new_only?:bool, match?:{eq?,in?,ne?,ni?,gt?,lt?}, padding_start_seconds:int[0..3600]=0, padding_end_seconds:int[0..3600]=0, paused:bool=false, keep_num?, keep_only?, limit?, rerecord?, priority?, duplicates?, image_url?` (requires `series_id` or non-empty `match`) | Verified pass creation + preview + duplicate evidence |
+| `update_pass` | `pass_id:ID, expected_revision:string, patch:{name?,paused?,padding_?,match?,retention?,image_url?}` — Image is create-only; image-only patches return `image_requires_recreate` | Verified update method; match patches merge operators |
 | `delete_pass` | `pass_id:ID, expected_revision:string` | Verified deletion semantics; destructive |
 | `schedule_airing` | `airing_ref:ID` | Verified schedule endpoint and fresh airing identity |
 | `cancel_job` | `job_id:ID, expected_revision:string` | Verified cancel, distinguishing active recording from future schedule; destructive |
@@ -460,11 +461,11 @@ For every private capability:
 As written, v0.1 made private writes depend on "V" status while giving no way to obtain it short of editing source — a circular gate that would either ship create-pass permanently dead or invite an override flag. The resolution distinguishes two levels:
 
 - **Project verification** — a `verified` entry in `contracts/manifest.json` naming a DVR build, capture date and fixture hash, committed after the §11 procedure by a maintainer. None exists at v0.2; the shipped manifest lists `community-2026-12` as `evidence: C`, `verified_builds: []`.
-- **Local verification record** — a row in the state database created only by the operator CLI `channels-dvr-mcp verify`, which runs the profile's harness against the operator's *own designated test DVR*: (1) read shape checks for passes/guide/jobs; (2) the **rule-test non-mutation check**: snapshot passes and jobs, POST `/dvr/rules/test` for an operator-supplied SeriesID, snapshot again and require byte-identical canonical state; (3) optionally (`--exercise-create`, interactive TTY confirmation naming the DVR, refused unless the DVR host is the configured one) create one clearly named disposable pass, re-read it, and verify the normalized criteria match; the harness never deletes it because pass deletion is unverified, and instructs the operator to remove it in the Channels UI. The record stores profile ID, adapter version, DVR URL fingerprint, optional build string, which checks passed, timestamp, and the operator identity.
+- **Local verification record** — a row in the state database created only by the operator CLI `channels-dvr-mcp verify`, which runs the profile's harness against the operator's *own designated test DVR*: (1) read shape checks for passes/guide/jobs; (2) the **rule-test non-mutation check**: snapshot passes and jobs, POST `/dvr/rules/test` for an operator-supplied SeriesID, snapshot again and require byte-identical canonical state; (3) optionally (`--exercise-create`, interactive TTY confirmation naming the DVR, refused unless the DVR host is the configured one) create one clearly named disposable pass, re-read it, and verify the normalized criteria match; the harness never auto-deletes that pass (operators remove it in the UI or with `delete_pass`). The record stores profile ID, adapter version, DVR URL fingerprint, optional build string, which checks passed, timestamp, and the operator identity. Successful create exercise unlocks the full write capability set for that DVR fingerprint (update/delete/schedule/cancel/trash as implemented).
 
-A capability is **executable** only if the profile is selected in configuration, the adapter for that action is implemented, and a local verification record covering that capability exists whose DVR fingerprint, profile ID and adapter version equal the current ones and whose build string (when both are known) equals the DVR's current build. Preview (rule-test POST) requires the non-mutation check; create requires the create check. A local record is operator attestation about their own installation, not project verification, and is reported as such in `channels_capabilities` (`verification: "local"`). There is no flag that skips this; deleting the record disables the capability.
+A capability is **executable** only if the profile is selected in configuration, the adapter for that action is implemented, and a local verification record covering that capability exists whose DVR fingerprint, profile ID and adapter version equal the current ones and whose build string (when both are known) equals the DVR's current build. Preview (rule-test POST) requires the non-mutation check; writes require the create exercise. A local record is operator attestation about their own installation, not project verification, and is reported as such in `channels_capabilities` (`verification: "local"`). There is no flag that skips this; deleting the record disables the capability.
 
-Open verification items are work packages, not decisions deferred to whoever codes the tools: implement read APIs first; implement preview/create only after the above evidence; keep other writes unregistered until discovered. If no safe test DVR is available, release the read-only feature subset and state the limitation; do not represent full write milestones as complete.
+If no safe test DVR is available, keep writes disabled and use the read-only feature subset; do not represent live-build project verification as complete until a maintainer commits sanitized evidence.
 
 ## 12. Testing and quality gates
 
@@ -554,18 +555,18 @@ Scope of the review: every section read against (a) the four official Channels A
 
 ### 16.1 Accepted residual risks and explicit non-goals confirmed by the review
 
-The DVR's own API is unauthenticated on the LAN; this project cannot fix that. Verification requires a DVR the operator controls; until a maintainer commits a project-verified build the shipped value is "community evidence, locally verifiable". Pass deletion, update, individual-airing scheduling, job cancellation and trashing remain unregistered pending discovery (§11, M5); the schema reserves their action names. Native DS918+ smoke tests, signed releases, and a live-DVR compatibility report cannot be produced without the target hardware and publishing credentials; they are release checklist items (`docs/deployment.md`), not claims.
+The DVR's own API is unauthenticated on the LAN; this project cannot fix that. Verification requires a DVR the operator controls; until a maintainer commits a project-verified build the shipped value is "community evidence, locally verifiable". Write actions through M5 are implemented against community-evidenced private routes and unlocked only after local `verify --exercise-create`; there is still no project-verified live build in the manifest. Native DS918+ smoke tests, signed releases, and a live-DVR compatibility report cannot be produced without the target hardware and publishing credentials; they are release checklist items (`docs/deployment.md`), not claims. Pass `Image` cannot be changed via PUT on live Channels — the adapter refuses false success and offers recreate.
 
-### 16.2 Implementation status (filled at 0.1.0)
+### 16.2 Implementation status (as of 0.3.0)
 
-| Milestone | Status at 0.1.0 |
+| Milestone | Status at 0.3.0 |
 |---|---|
 | M0 skeleton and evidence | Done (package, lockfile, fake DVR, manifest, default read-only) |
 | M1 public reads | Done against synthetic fixtures |
 | M2 private reads and guide | Done against synthetic fixtures; no project-verified live build |
-| M3 preview and create | Done with local verification gate + operator approval |
+| M3 preview and create | Done with local verification gate + operator approval; advanced match + retention + `image_url` |
 | M4 authenticated NAS | Done in code and docs; native DS918+ smoke is an operator checklist item |
-| M5 destructive operations | Explicitly unregistered |
+| M5 update/delete/schedule/cancel/trash | Done (gated by verify + policy); Image-on-update uses recreate helper |
 | M6 public release packaging | Done (docs, CI, Docker, SBOM/release workflow templates) |
 
 See `CHANGELOG.md` for the shipped surface and `docs/compatibility.md` for the truthful compatibility matrix.

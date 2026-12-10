@@ -85,6 +85,84 @@ async def test_list_pass_matches_uses_verified_preview(h: Harness) -> None:
     assert matches["samples"]
 
 
+async def test_image_only_update_requires_recreate(h: Harness) -> None:
+    await h.verify()
+    h.fake.rules.append(
+        {
+            "ID": "rule-art",
+            "Name": "Art pass",
+            "EQ": {"Cast": "Someone"},
+            "PaddingStart": 0,
+            "PaddingEnd": 0,
+            "Paused": False,
+            "Image": "https://images.invalid/old.jpg",
+        }
+    )
+    passes = await h.tools.ok("channels_list_passes")
+    seed = next(p for p in passes["items"] if p["id"] == "rule-art")
+    before = h.fake.mutation_count()
+    result = await h.tools.ok(
+        "channels_prepare_change",
+        change={
+            "action": "update_pass",
+            "pass_id": "rule-art",
+            "expected_revision": seed["revision_hash"],
+            "patch": {"image_url": "https://images.invalid/new.jpg"},
+        },
+    )
+    assert result["status"] == "image_requires_recreate"
+    assert result["plan_id"] is None
+    assert result["executable"] is False
+    assert result["recreate_suggestion"]["create_pass"]["image_url"] == (
+        "https://images.invalid/new.jpg"
+    )
+    assert result["recreate_suggestion"]["delete_pass"]["pass_id"] == "rule-art"
+    assert h.fake.mutation_count() == before
+    assert next(r for r in h.fake.rules if r["ID"] == "rule-art")["Image"] == (
+        "https://images.invalid/old.jpg"
+    )
+
+
+async def test_update_with_image_ignores_artwork_and_suggests_recreate(h: Harness) -> None:
+    await h.verify()
+    h.fake.rules.append(
+        {
+            "ID": "rule-mix",
+            "Name": "Mixed",
+            "EQ": {"SeriesID": "SR1003", "Tags": "New"},
+            "PaddingStart": 0,
+            "PaddingEnd": 0,
+            "Paused": False,
+            "Image": "https://images.invalid/keep.jpg",
+        }
+    )
+    passes = await h.tools.ok("channels_list_passes")
+    seed = next(p for p in passes["items"] if p["id"] == "rule-mix")
+    update = await h.tools.ok(
+        "channels_prepare_change",
+        change={
+            "action": "update_pass",
+            "pass_id": "rule-mix",
+            "expected_revision": seed["revision_hash"],
+            "patch": {
+                "paused": True,
+                "image_url": "https://images.invalid/new.jpg",
+            },
+        },
+    )
+    assert update["status"] == "prepared"
+    assert update["executable"] is True
+    assert "IMAGE_IGNORED_USE_RECREATE" in update.get("warnings", [])
+    assert update["recreate_suggestion"]["create_pass"]["image_url"].endswith("/new.jpg")
+    assert update["diff"]["after"].get("Image") == "https://images.invalid/keep.jpg"
+    await h.approve(update["plan_id"])
+    executed = (await h.execute(update["plan_id"]))["data"]
+    assert executed["status"] == "succeeded"
+    rule = next(r for r in h.fake.rules if r["ID"] == "rule-mix")
+    assert rule["Paused"] is True
+    assert rule["Image"] == "https://images.invalid/keep.jpg"
+
+
 async def test_update_delete_schedule_cancel_trash_prepare_and_execute(h: Harness) -> None:
     await h.verify()
     # Seed a pass we can update/delete.
