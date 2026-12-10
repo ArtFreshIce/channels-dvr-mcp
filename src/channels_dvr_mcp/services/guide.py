@@ -141,7 +141,8 @@ class GuideService:
                 results = await asyncio.gather(*(one(ts) for ts in starts), return_exceptions=True)
         except TimeoutError:
             raise ChannelsError(
-                ErrorCode.UPSTREAM_UNAVAILABLE, "The guide request exceeded its deadline."
+                ErrorCode.UPSTREAM_UNAVAILABLE,
+                "The guide took too long. Try a shorter time window. Nothing was changed.",
             ) from None
 
         ok: list[tuple[int, list[GuideChunk]]] = []

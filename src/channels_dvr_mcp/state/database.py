@@ -218,7 +218,8 @@ def instance_lock(state_dir: Path) -> Any:
     except OSError:
         os.close(fd)
         raise ConfigError(
-            "another channels-dvr-mcp process is already using this state_dir."
+            "Another Channels server is already using this state directory. Quit that app, or "
+            "set state_dir to a different absolute folder for this one. One folder serves one process."
         ) from None
     try:
         yield

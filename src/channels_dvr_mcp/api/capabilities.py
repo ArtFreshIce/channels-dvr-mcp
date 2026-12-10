@@ -162,24 +162,32 @@ class CapabilityRegistry:
             return [f"Action {action.value} is not implemented."]
         blockers: list[str] = []
         if self._settings.private_api_profile is None:
-            blockers.append("private_api_profile is not configured")
+            blockers.append(
+                'Guide and passes need private_api_profile = "community-2026-12" in the server config.'
+            )
         if self._store is None:
-            blockers.append("state_dir is not configured")
+            blockers.append(
+                "Recording changes need state_dir set to an absolute folder in the server config."
+            )
         return blockers
 
     def _action_item(self, action: Action, evidence: str = "C") -> CapabilityItem:
         cap = action_capability(action)
         reasons = self.action_blockers(action)
         if not self.is_verified(cap):
-            reasons.append("not checked yet: call channels_setup")
+            reasons.append(
+                "Not checked yet. Call channels_setup. It does not record or delete anything."
+            )
         if not self._settings.enable_writes:
-            reasons.append("writes are disabled (enable_writes=false)")
+            reasons.append(
+                "Recording changes are off (enable_writes is false in the server config)."
+            )
         elif action not in self._settings.allowed_actions:
-            reasons.append(f"{action.value} is not in allowed_actions")
+            reasons.append(f"{action.value} is not listed in allowed_actions in the server config.")
         from ..config import DESTRUCTIVE_ACTIONS
 
         if action in DESTRUCTIVE_ACTIONS and not self._settings.enable_destructive:
-            reasons.append("destructive actions are disabled (enable_destructive=false)")
+            reasons.append("Deleting, cancelling, and trash are off (enable_destructive is false).")
         return CapabilityItem(
             action.value,
             "blocked" if reasons else "available",
@@ -193,7 +201,11 @@ class CapabilityRegistry:
             CapabilityItem("library_reads", "available", "D"),
             CapabilityItem("jobs_read", "available", "D"),
         ]
-        no_profile = None if profile else "private_api_profile is not configured"
+        no_profile = (
+            None
+            if profile
+            else 'Guide and passes need private_api_profile = "community-2026-12" in the server config.'
+        )
         for key in ("passes_read", "guide", "duplicate_history", "pass_matches"):
             items.append(
                 CapabilityItem(key, "unsupported" if no_profile else "available", "C", no_profile)
@@ -201,7 +213,7 @@ class CapabilityRegistry:
         preview_reason = no_profile or (
             None
             if self.is_verified(CAP_PREVIEW)
-            else "not checked yet: call channels_setup"
+            else "Not checked yet. Call channels_setup. It does not record or delete anything."
         )
         items.append(
             CapabilityItem(

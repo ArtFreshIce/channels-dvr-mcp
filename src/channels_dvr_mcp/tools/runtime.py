@@ -35,6 +35,7 @@ _log = logging.getLogger(LOGGER_NAME)
 MAX_RESULT_BYTES = 256 * 1024
 ORDINARY_DEADLINE = 30.0
 GUIDE_DEADLINE = 60.0
+SETUP_DEADLINE = 150.0
 
 Handler = Callable[[Principal], Awaitable[tuple[Any, Meta]]]
 
@@ -76,9 +77,7 @@ async def run_tool(
             async with asyncio.timeout(deadline):
                 data, meta = await handler(principal)
         except TimeoutError:
-            raise ChannelsError(
-                ErrorCode.UPSTREAM_UNAVAILABLE, "The request exceeded its deadline."
-            ) from None
+            raise _deadline_error(tool) from None
         result = success_result(tool, request_id, data, meta)
         _enforce_size(result)
     except ChannelsError as exc:
@@ -98,12 +97,38 @@ async def run_tool(
             request_id,
             ChannelsError(
                 ErrorCode.INTERNAL_ERROR,
-                "An internal error occurred. Quote the request ID to the operator.",
+                "Something unexpected went wrong. Nothing further was changed. Try again. "
+                "The request id is included with this error.",
                 retryable=False,
             ),
         )
     _log_outcome(tool, request_id, principal_pseudonym, started, "ok", None)
     return result
+
+
+def _deadline_error(tool: str) -> ChannelsError:
+    if tool == "channels_setup":
+        return ChannelsError(
+            ErrorCode.UPSTREAM_UNAVAILABLE,
+            "The setup check took too long waiting for the guide. Nothing was recorded or "
+            "deleted, and the server is not stuck. Ask me to try again. Searching recordings "
+            "still works when Channels is up.",
+            retryable=True,
+        )
+    if tool == "channels_execute_change":
+        return ChannelsError(
+            ErrorCode.OUTCOME_UNKNOWN,
+            "The save took too long to confirm. Do not send it again. Call "
+            "channels_get_operation if you have an operation id; otherwise look at passes and "
+            "jobs before preparing again. A later change can proceed once any unfinished save "
+            "has been re-read.",
+            retryable=False,
+        )
+    return ChannelsError(
+        ErrorCode.UPSTREAM_UNAVAILABLE,
+        "That request took too long. Try a smaller search, or try again. Nothing was changed.",
+        retryable=True,
+    )
 
 
 def _rate_limit(app: App, principal: Principal, rate_class: str) -> None:

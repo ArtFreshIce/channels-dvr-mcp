@@ -17,6 +17,8 @@ parameters, or changed destructive semantics require a major release after 1.0.
   change re-checks the DVR, marks the earlier write succeeded or failed, and continues.
 - Writes wait up to 60 seconds for Channels to reply. Reads stay at 15 seconds. A pass update
   can reschedule jobs before the HTTP response is sent.
+- Setup, health, and write errors say what failed, what still works, and that a later change is
+  not blocked. A missing plan for an unknown save is closed as failed instead of freezing updates.
 
 ### Added
 

@@ -201,7 +201,8 @@ class OperationsService:
         if self._store is None:
             raise ChannelsError(
                 ErrorCode.UNSUPPORTED_CAPABILITY,
-                "Plans need state_dir to be configured.",
+                "Recording changes need state_dir set to an absolute folder in the server config. "
+                "Searching still works.",
                 details={"capability": "state"},
             )
         return self._store
@@ -245,7 +246,8 @@ class OperationsService:
         if self._settings.private_api_profile is None:
             raise ChannelsError(
                 ErrorCode.UNSUPPORTED_CAPABILITY,
-                "This write action needs private_api_profile to be configured.",
+                'This change needs private_api_profile = "community-2026-12" in the server '
+                "config. Searching recordings still works. Add the line, restart, then try again.",
                 details={"capability": action.value},
             )
         await self._registry.refresh()
@@ -440,6 +442,40 @@ class OperationsService:
         if not self._registry.is_verified(capability):
             blockers.append(f"no local verification record for {capability}")
         return blockers
+
+    @staticmethod
+    def _explain_blockers(blockers: list[str]) -> list[str]:
+        help_for = {
+            "server_preview_unverified": (
+                "Call channels_setup, then prepare this again. It does not record or delete anything."
+            ),
+            "create_unverified": "Call channels_setup, then prepare this again.",
+            "retention_defaults_unknown": (
+                "Ask how many episodes to keep, then prepare again with keep_num. Nothing was saved."
+            ),
+            "preview_failed": (
+                "The guide preview did not answer. Prepare again in a moment. Nothing was saved."
+            ),
+            "airing_missing_program_id": (
+                "This airing has no program id, so it cannot be scheduled. Pick a different airing."
+            ),
+            "recording_locked_or_unknown_lock": (
+                "This recording is locked, or Channels did not say whether it is locked. It was left alone."
+            ),
+        }
+        explained: list[str] = []
+        for blocker in blockers:
+            if blocker in help_for:
+                explained.append(help_for[blocker])
+            elif blocker.startswith("no local verification"):
+                explained.append(
+                    "Call channels_setup, then prepare this again. Nothing has been saved."
+                )
+            else:
+                explained.append(
+                    f"{blocker}. This plan was not saved to the DVR. Fix that and prepare again."
+                )
+        return explained
 
     async def _prepare_update(
         self, store: StateStore, principal: Principal, change: UpdatePassInput
@@ -831,6 +867,13 @@ class OperationsService:
         exec_blockers = self._execution_status(principal, action)
         out["execution_available"] = bool(result.get("executable")) and not exec_blockers
         out["execution_blockers"] = exec_blockers
+        what_to_do = self._explain_blockers(list(result.get("blockers") or []))
+        for item in exec_blockers:
+            message = item.get("message")
+            if isinstance(message, str) and message not in what_to_do:
+                what_to_do.append(message)
+        if what_to_do:
+            out["what_to_do"] = what_to_do
         out["approval_required"] = bool(self._settings.require_cli_approval)
         if result.get("plan_id") and state == "prepared" and self._settings.require_cli_approval:
             # Same --config / CHANNELS_* as the server is required so state_dir matches.
@@ -1018,7 +1061,12 @@ class OperationsService:
         self, principal: Principal, plan_id: str, idempotency_key: str
     ) -> dict[str, Any]:
         if not self._settings.enable_writes:  # the default deployment must answer this first
-            raise ChannelsError(ErrorCode.WRITE_DISABLED, "Writes are disabled in this deployment.")
+            raise ChannelsError(
+                ErrorCode.WRITE_DISABLED,
+                "Recording changes are off. Set enable_writes = true in config.local.toml, "
+                "list the actions in allowed_actions, then quit the app and open it again. "
+                "Searching still works.",
+            )
         store = self._need_store()
         plan = await self._own_plan(principal, plan_id)
         action = Action(plan.action)
@@ -1047,7 +1095,8 @@ class OperationsService:
         if not self._registry.is_verified(capability):
             raise ChannelsError(
                 ErrorCode.UNSUPPORTED_CAPABILITY,
-                f"{action.value} has no local verification record for this DVR.",
+                f"Call channels_setup before {action.value}. It does not record or delete "
+                "anything. Then prepare a new plan.",
                 details={"capability": capability},
             )
 
@@ -1090,8 +1139,9 @@ class OperationsService:
             if outcome == "blocked" and op is not None:
                 raise ChannelsError(
                     ErrorCode.OUTCOME_UNKNOWN,
-                    "An earlier write could not be checked because the DVR could not be re-read. "
-                    "Try this change again in a moment. Do not run a terminal command.",
+                    "An earlier save could not be checked because Channels could not be re-read. "
+                    "Try this change again in a moment. It will be checked then and was not sent "
+                    "again. The server is not stuck, and no terminal command is needed.",
                     retryable=True,
                     details={"blocking_operation_id": op.id},
                 )
@@ -1128,8 +1178,9 @@ class OperationsService:
             if self._settings.require_cli_approval:
                 raise ChannelsError(
                     ErrorCode.APPROVAL_REQUIRED,
-                    "The operator has not approved this plan. Ask the operator to run the approve "
-                    "command shown in the plan.",
+                    "This plan is ready and has not been approved. Run the approval_command from "
+                    "the plan, then ask me to apply it. To confirm in chat instead, set "
+                    "require_cli_approval = false in config.local.toml and restart the server.",
                     details={
                         "approval_command": (
                             f"channels-dvr-mcp --config <same-config-as-server> approve {plan.id}"
@@ -1392,19 +1443,20 @@ class OperationsService:
                 self._invalidate_after(action)
                 try:
                     post = await self._postcondition(action, plan, context)
-                except ChannelsError as exc:
+                except ChannelsError:
                     extra = {
                         "message": (
-                            "Write was sent but the postcondition re-read failed; "
-                            f"outcome unknown ({exc.code.value})."
+                            "The change was sent once. A follow-up read of Channels failed, so it "
+                            "is not confirmed yet. Call channels_get_operation. Do not send it again."
                         )
                     }
                 else:
                     if post is None:
                         extra = {
                             "message": (
-                                "The DVR accepted the request but the expected postcondition was "
-                                "not observed on re-read; outcome unknown."
+                                "The change was sent once, but a follow-up read did not show it "
+                                "yet. Call channels_get_operation before treating it as failed. "
+                                "Do not send it again."
                             )
                         }
                     else:
@@ -1429,7 +1481,9 @@ class OperationsService:
         view = self._operation_view(final)
         if state == "unknown":
             view["warning"] = (
-                "OUTCOME_UNKNOWN: do not resubmit. Use channels_get_operation to reconcile."
+                "OUTCOME_UNKNOWN: the change was sent once and is not confirmed. Call "
+                "channels_get_operation. Do not send it again. That check confirms it or clears "
+                "it so a later change can proceed."
             )
         return view
 
@@ -1545,7 +1599,23 @@ class OperationsService:
         store = self._need_store()
         plan = await store.get_plan(op.plan_id)
         if plan is None:
-            return op
+            context = dict(op.result or {})
+            context["message"] = (
+                "The saved plan for this change is gone, so it was not sent again. Look at "
+                "Channels to see whether it applied. Later changes can proceed."
+            )
+            context["evidence"] = {
+                "verified_by_reread": False,
+                "reconciled": True,
+                "applied": False,
+                "plan_missing": True,
+            }
+            await store.finish_operation(op.id, "failed", context)
+            await store.audit(
+                "operation_reconciled", None, {"operation_id": op.id, "state": "failed"}
+            )
+            refreshed = await store.get_operation(op.id)
+            return refreshed or op
         context = dict(op.result or {})
         try:
             post = await self._postcondition(Action(op.action), plan, context)
@@ -1568,9 +1638,7 @@ class OperationsService:
             context["evidence"] = evidence
             state = "succeeded"
         await store.finish_operation(op.id, state, context)
-        await store.audit(
-            "operation_reconciled", None, {"operation_id": op.id, "state": state}
-        )
+        await store.audit("operation_reconciled", None, {"operation_id": op.id, "state": state})
         refreshed = await store.get_operation(op.id)
         return refreshed or op
 

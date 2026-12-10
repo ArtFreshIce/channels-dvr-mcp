@@ -175,6 +175,14 @@ class App:
         return {
             "mcp": "ok",
             "dvr_reachable": reachable,
+            "dvr_message": (
+                "Channels answered."
+                if reachable
+                else (
+                    "Channels did not answer. Confirm the DVR is running and that this computer "
+                    "can open its web page. Nothing is stuck. Try again once it answers."
+                )
+            ),
             "last_successful_read_epoch": int(last) if last else None,
             "capabilities": [
                 {"key": c.key, "status": c.status} for c in self.registry.capability_items()

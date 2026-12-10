@@ -252,6 +252,7 @@ async def test_capabilities_and_health(read_tools: Tools) -> None:
 
     health = await read_tools.ok("channels_health")
     assert health["dvr_reachable"] is True
+    assert health["dvr_message"] == "Channels answered."
     assert health["mcp"] == "ok"
 
 
@@ -259,6 +260,7 @@ async def test_health_when_dvr_down(read_tools: Tools, fake) -> None:
     fake.status_on["jobs"] = 500
     payload = await read_tools.call("channels_health")
     assert payload["data"]["dvr_reachable"] is False
+    assert "Nothing is stuck" in payload["data"]["dvr_message"]
     assert payload["meta"]["complete"] is False
 
 

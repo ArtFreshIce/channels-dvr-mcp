@@ -14,6 +14,10 @@ Run `channels-dvr-mcp check-config`.
 - Confirm URL uses the NAS LAN IP from a container (not `127.0.0.1` inside the container unless DVR is sidecared).
 - DNS answers must stay inside `allowed_dvr_ips`.
 
+## The first check didn't finish
+
+`channels_setup` returns `needs_config` or `failed` with a `message`. That message is the reason: a missing config line, a DVR that did not answer, or a guide with no series. Searching recordings still works when the DVR is up. Nothing was recorded or deleted, and later checks are not blocked. Fix what the message names, quit the app completely if the config changed, and ask again in a new chat.
+
 ## `UNSUPPORTED_CAPABILITY`
 
 - Private tools need `private_api_profile`.
@@ -48,5 +52,5 @@ Healthcheck must hit `/healthz` (Compose template does). Do not healthcheck `/re
 
 - Stdio: ensure the host launches this process and does not wrap stdout. GUI apps often lack your shell `PATH`; set the command to the absolute `uv` from `which uv`. See [clients.md](clients.md).
 - A relative `state_dir` (such as `.state`) is resolved from the app's working directory. Set that directory to the clone, or use an absolute `state_dir`.
-- `another channels-dvr-mcp process is already using this state_dir`: a second app (for example ChatGPT while Cursor is connected) cannot share that directory. Stop the other process, or point each app at its own `state_dir`.
+- Startup says another Channels server is already using this state directory: a second app (for example ChatGPT while Cursor is connected) cannot share that folder. Quit the other app, or give this one its own absolute `state_dir`.
 - HTTP: check bearer token `iss`/`aud`/`exp`/`sub`, Host/Origin allowlists, and that the path is `/mcp`.

@@ -41,6 +41,13 @@ Never ask them to open a terminal, paste a series id, or run channels-dvr-mcp ve
   program will not air, or that a library search was exhaustive, when meta says otherwise.
 - If creating a pass is blocked because retention defaults are unknown, ask how many episodes
   to keep and include that in the next prepare. Do not create a throwaway pass to learn defaults.
+- If channels_setup returns needs_config or failed, tell the user its message and stop. Say what
+  still works. The server is not stuck. Do not invent a terminal step.
+- If a plan includes what_to_do, follow those sentences. Do not execute a plan whose executable
+  field is false.
+- A save can take up to a minute. If the result is unknown or the apply call times out, call
+  channels_get_operation and do not send that change again. A later change can proceed after
+  that re-read.
 """
 
 INSTRUCTIONS_CLI_APPROVAL = """\

@@ -810,6 +810,49 @@ async def test_chat_setup_checks_without_a_disposable_pass(h: Harness) -> None:
     assert h.creates() == 0
 
 
+async def test_chat_setup_explains_a_dvr_that_does_not_answer(h: Harness) -> None:
+    h.fake.status_on["rules"] = 500
+    result = await h.tools.ok("channels_setup")
+    assert result["status"] == "failed"
+    assert result["changed_the_dvr"] is False
+    assert "not stuck" in result["message"]
+    assert "8089" in result["message"]
+    assert h.creates() == 0
+    caps = await h.tools.ok("channels_capabilities")
+    assert caps["verification"] == "none"
+    h.fake.status_on.pop("rules")
+    retried = await h.tools.ok("channels_setup")
+    assert retried["status"] == "ready"
+
+
+async def test_prepare_says_what_to_do_when_retention_is_unknown(h: Harness) -> None:
+    await h.tools.ok("channels_setup")
+    plan = await h.prepare()
+    assert "retention_defaults_unknown" in plan["blockers"]
+    assert any("how many episodes" in step for step in plan["what_to_do"])
+    assert plan["executable"] is False
+
+
+async def test_missing_plan_does_not_block_the_next_change(h: Harness) -> None:
+    plan_id = await h.ready_plan()
+    h.fake.drop_create = True
+    result = await h.execute(plan_id)
+    data = result["data"]
+    assert data["status"] == "unknown"
+    db = raw_db(h)
+    db.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
+    db.commit()
+    db.close()
+    h.fake.drop_create = False
+    second = await h.prepare("SR1002", "Second")
+    await h.approve(second["plan_id"])
+    retried = await h.execute(second["plan_id"])
+    assert retried["data"]["status"] == "succeeded"
+    closed = await h.tools.ok("channels_get_operation", operation_id=data["operation_id"])
+    assert closed["status"] == "failed"
+    assert closed["evidence"]["plan_missing"] is True
+
+
 async def test_chat_setup_refuses_a_preview_that_mutates(h: Harness) -> None:
     h.fake.mutate_on_test = True
     result = await h.tools.ok("channels_setup")

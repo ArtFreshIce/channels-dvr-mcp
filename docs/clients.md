@@ -221,6 +221,6 @@ Start `gemini`, then ask it to call `channels_health`. Leave `trust` unset so to
 
 - `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv`.
 - `check-config` fails: fix `dvr_url` and `allowed_dvr_ips` before blaming the app. See [troubleshooting](troubleshooting.md).
-- Startup says another process is already using this `state_dir`: Cursor or another app already launched this config. Stop that copy, or give this app a config whose `state_dir` is a different absolute path. One state directory serves one process.
+- Startup says another Channels server is already using this state directory: quit the other app, or give this one a config whose `state_dir` is a different absolute path. One folder serves one process.
 - Tools are missing: fully quit and reopen the app. A reload of one window is not always enough.
 - Writes say approval is required: that is the default. Approve on a terminal with the same `--config`, or set `require_cli_approval = false` only for a trusted local stdio config. See [security](security.md).

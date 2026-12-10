@@ -182,7 +182,8 @@ class DvrClient:
         if self._poisoned:
             raise ChannelsError(
                 ErrorCode.UPSTREAM_UNAVAILABLE,
-                "DVR address policy violation; restart after verifying DNS and allowed_dvr_ips.",
+                "Channels' address is outside allowed_dvr_ips, so requests are stopped. "
+                "Fix allowed_dvr_ips and restart. Nothing was changed.",
                 retryable=False,
             )
         if self.clock() - self._last_resolve >= RERESOLVE_SECONDS:
@@ -205,14 +206,16 @@ class DvrClient:
                     self._poisoned = True
                     raise ChannelsError(
                         ErrorCode.UPSTREAM_UNAVAILABLE,
-                        "DVR address changed outside allowed_dvr_ips; failing closed.",
+                        "Channels' address is no longer in allowed_dvr_ips, so this server stopped "
+                        "talking to it. Update allowed_dvr_ips to the DVR's current address and "
+                        "restart. Nothing was changed.",
                         retryable=False,
                     ) from None
                 log_event(_log, "dvr_reresolve_transient_failure", error_type="ConfigError")
                 if not self._ips:
                     raise ChannelsError(
                         ErrorCode.UPSTREAM_UNAVAILABLE,
-                        "DVR hostname could not be resolved.",
+                        "The Channels address in the config did not resolve. Check dvr_url, then try again.",
                         retryable=True,
                     ) from None
             except Exception as exc:
@@ -225,7 +228,7 @@ class DvrClient:
                 if not self._ips:
                     raise ChannelsError(
                         ErrorCode.UPSTREAM_UNAVAILABLE,
-                        "DVR hostname could not be resolved.",
+                        "The Channels address in the config did not resolve. Check dvr_url, then try again.",
                         retryable=True,
                     ) from None
         return self._ips[0]
@@ -377,7 +380,9 @@ class DvrClient:
                 retry_after = exc.retry_after
             except (httpx.TransportError, TimeoutError) as exc:
                 last_error = ChannelsError(
-                    ErrorCode.UPSTREAM_UNAVAILABLE, "DVR is unreachable or timed out."
+                    ErrorCode.UPSTREAM_UNAVAILABLE,
+                    "Channels didn't answer in time. Check that the DVR is on and this computer "
+                    "can open its web page, then try again.",
                 )
                 if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
                     self._last_resolve = 0.0
@@ -430,18 +435,24 @@ class DvrClient:
                 ChannelsError(code, f"DVR returned HTTP {status}."), retry_after
             )
         if status == 404:
-            raise ChannelsError(ErrorCode.NOT_FOUND, "The DVR has no such resource.")
+            raise ChannelsError(
+                ErrorCode.NOT_FOUND,
+                "Channels has no record with that id. Refresh the list and use a current id.",
+            )
         if 300 <= status < 400:
             raise ChannelsError(
                 ErrorCode.UPSTREAM_PROTOCOL_ERROR,
-                "DVR attempted a redirect; redirects are refused.",
+                "Channels tried to redirect the request. Check that dvr_url points at the DVR itself.",
             )
         if status >= 500:
-            raise ChannelsError(ErrorCode.UPSTREAM_UNAVAILABLE, f"DVR returned HTTP {status}.")
+            raise ChannelsError(
+                ErrorCode.UPSTREAM_UNAVAILABLE,
+                f"Channels returned an error (HTTP {status}). Try again in a moment.",
+            )
         if status >= 400:
             raise ChannelsError(
                 ErrorCode.UPSTREAM_PROTOCOL_ERROR,
-                f"DVR rejected the request with HTTP {status}.",
+                f"Channels rejected the request (HTTP {status}). Nothing was changed.",
                 details={"upstream_status": status},
             )
         ctype = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -449,7 +460,7 @@ class DvrClient:
         if not is_json and route.kind is not Kind.WRITE:
             raise ChannelsError(
                 ErrorCode.UPSTREAM_PROTOCOL_ERROR,
-                "DVR returned a non-JSON response (is dvr_url pointing at the Channels DVR API?).",
+                "Channels didn't return JSON. Check that dvr_url is the DVR's address and port.",
             )
         declared = response.headers.get("content-length")
         if declared and declared.isdigit() and int(declared) > MAX_RESPONSE_BYTES:
@@ -490,7 +501,9 @@ class DvrClient:
                 # within the allowlist.
                 self._last_resolve = 0.0
                 raise ChannelsError(
-                    ErrorCode.UPSTREAM_UNAVAILABLE, "DVR is unreachable; the write was not sent."
+                    ErrorCode.UPSTREAM_UNAVAILABLE,
+                    "Channels didn't accept a connection, so the change was not sent. Check that "
+                    "the DVR is on, then prepare it again. Nothing is stuck.",
                 ) from None
             except ChannelsError as exc:
                 # A definite 4xx/404 means the DVR rejected the request. Anything else
@@ -498,18 +511,21 @@ class DvrClient:
                 if exc.code is ErrorCode.NOT_FOUND or exc.details.get("upstream_status"):
                     raise
                 raise OutcomeUnknownError(
-                    "The DVR response to a write could not be interpreted; outcome unknown."
+                    "The change was sent once, and Channels' reply could not be read. Call "
+                    "channels_get_operation. Do not send it again."
                 ) from None
             except _RetryableStatusError:
                 raise OutcomeUnknownError(
-                    "The DVR returned a transient error after a write; outcome unknown."
+                    "The change was sent once, and Channels returned a temporary error. Call "
+                    "channels_get_operation. Do not send it again."
                 ) from None
             except (httpx.HTTPError, TimeoutError, asyncio.CancelledError) as exc:
                 if dispatched:
                     if isinstance(exc, asyncio.CancelledError):
                         raise
                     raise OutcomeUnknownError(
-                        "The write was dispatched but its outcome could not be established."
+                        "The change was sent once, and Channels did not answer in time. Call "
+                        "channels_get_operation. Do not send it again."
                     ) from None
                 raise
 
@@ -524,7 +540,7 @@ class _RetryableStatusError(Exception):
 def _too_large() -> ChannelsError:
     return ChannelsError(
         ErrorCode.RESULT_TOO_LARGE,
-        "DVR response exceeds the size limit; use a narrower query or window.",
+        "Channels sent more data than this server will read. Narrow the search or the time window.",
     )
 
 

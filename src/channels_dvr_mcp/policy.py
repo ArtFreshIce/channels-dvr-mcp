@@ -71,21 +71,34 @@ class Policy:
         """Gate order matters: the default deployment must answer WRITE_DISABLED first."""
         s = self._settings
         if not s.enable_writes:
-            raise ChannelsError(ErrorCode.WRITE_DISABLED, "Writes are disabled in this deployment.")
+            raise ChannelsError(
+                ErrorCode.WRITE_DISABLED,
+                "Recording changes are off. Set enable_writes = true in config.local.toml, "
+                "list the actions in allowed_actions, then quit the app and open it again. "
+                "Searching still works.",
+            )
         if SCOPE_READ not in principal.scopes or SCOPE_WRITE not in principal.scopes:
-            raise ChannelsError(ErrorCode.FORBIDDEN, "Missing required scope channels:write.")
+            raise ChannelsError(
+                ErrorCode.FORBIDDEN,
+                "This connection isn't allowed to change recordings. Searching still works.",
+            )
         if action not in s.allowed_actions:
             raise ChannelsError(
                 ErrorCode.FORBIDDEN,
-                "This action is not in the administrator's allowed_actions.",
+                f"{action.value} is not listed in allowed_actions. Add it in the server config "
+                "and restart, or choose an action that is already allowed. Nothing was changed.",
                 details={"action": action.value},
             )
         if action in DESTRUCTIVE_ACTIONS:
             if not s.enable_destructive:
                 raise ChannelsError(
-                    ErrorCode.DESTRUCTIVE_DISABLED, "Destructive actions are disabled."
+                    ErrorCode.DESTRUCTIVE_DISABLED,
+                    "Deleting, cancelling, and trash are off. Set enable_destructive = true "
+                    "and include the action in allowed_actions, then restart. Nothing was changed.",
                 )
             if SCOPE_DESTRUCTIVE not in principal.scopes:
                 raise ChannelsError(
-                    ErrorCode.FORBIDDEN, "Missing required scope channels:destructive."
+                    ErrorCode.FORBIDDEN,
+                    "This connection isn't allowed to delete, cancel, or trash. "
+                    "Other recording changes may still work.",
                 )

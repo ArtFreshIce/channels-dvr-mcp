@@ -348,9 +348,11 @@ class PrivateApi:
                     ids.add(pid)
         return ids, resp.size_bytes
 
-    async def get_guide(self, start_epoch: int, duration_s: int) -> tuple[list[GuideChunk], int]:
+    async def get_guide(
+        self, start_epoch: int, duration_s: int, *, deadline_s: float = 60.0
+    ) -> tuple[list[GuideChunk], int]:
         resp = await self._client.request(
-            "guide.get", query={"time": start_epoch, "duration": duration_s}, deadline_s=60.0
+            "guide.get", query={"time": start_epoch, "duration": duration_s}, deadline_s=deadline_s
         )
         if not isinstance(resp.data, list):
             raise ChannelsError(

@@ -70,10 +70,14 @@ _WRITE_CAPABILITIES = [
 
 
 async def discover_series_id(private: PrivateApi) -> str | None:
-    """Pick a guide SeriesID for the non-mutation check. Titles are never returned."""
+    """Pick a guide SeriesID for the non-mutation check. Titles are never returned.
+
+    The first window is short. A failure there is reported immediately so a down DVR does not
+    cost three long waits. A later window is tried only when the earlier one answered and was empty.
+    """
     now = int(datetime.now(UTC).timestamp())
     for hours in (6, 24, 48):
-        chunks, _ = await private.get_guide(now, hours * 3600)
+        chunks, _ = await private.get_guide(now, hours * 3600, deadline_s=20.0)
         for chunk in chunks:
             for airing in chunk.airings:
                 series_id = airing.SeriesID
@@ -227,6 +231,56 @@ async def run_verification(
     return report
 
 
+_NOT_STUCK = " Nothing was changed, and the server is not stuck. Ask me to try the check again."
+
+
+def _setup_failure_message(code: str) -> str:
+    """Plain reason for a failed chat check. The model reads this to the user."""
+    if code == "CHANGED":
+        return (
+            "The check saw passes or scheduled recordings change, so I didn't save it. "
+            "I didn't try to record a show. Searching still works." + _NOT_STUCK
+        )
+    if code == "UPSTREAM_SCHEMA_CHANGED":
+        return (
+            "Channels returned data this server doesn't recognize yet, so the check didn't finish. "
+            "Searching recordings may still work." + _NOT_STUCK
+        )
+    if code == "RESULT_TOO_LARGE":
+        return "The guide was too large to check safely." + _NOT_STUCK
+    if code in {"UPSTREAM_UNAVAILABLE", "UPSTREAM_PROTOCOL_ERROR", "RATE_LIMITED"}:
+        return (
+            "Channels didn't answer the check. It was unreachable, slow, or returned an error. "
+            "Confirm the DVR is on, and that dvr_url in config.local.toml is the address you open "
+            "in a browser, including port 8089. Searching works once Channels answers." + _NOT_STUCK
+        )
+    return (
+        "The check didn't finish, so preview and recording changes stay off. "
+        "Searching recordings still works." + _NOT_STUCK
+    )
+
+
+def _code_in_report(lines: list[str]) -> str:
+    text = lines[-1] if lines else ""
+    if "CHANGED" in text:
+        return "CHANGED"
+    for code in ErrorCode:
+        if code.value in text:
+            return code.value
+    return ""
+
+
+def _failed_setup(code: str, *, changed: bool, detail: str = "") -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "status": "failed",
+        "message": _setup_failure_message(code if not changed else "CHANGED"),
+        "changed_the_dvr": changed,
+    }
+    if detail:
+        body["detail"] = detail
+    return body
+
+
 def _setup_message(*, already: bool, writes_enabled: bool) -> str:
     if already and writes_enabled:
         return (
@@ -257,8 +311,9 @@ async def run_chat_setup(app: Any, *, operator: str) -> dict[str, Any]:
         return {
             "status": "needs_config",
             "message": (
-                "Searching recordings works. Guide and pass tools need the private API "
-                "profile turned on in this server's configuration."
+                "Searching recordings works. The guide and passes need this line in "
+                'config.local.toml: private_api_profile = "community-2026-12". '
+                "Add it, quit the app completely, open it again, and ask me to check again."
             ),
             "changed_the_dvr": False,
         }
@@ -266,8 +321,9 @@ async def run_chat_setup(app: Any, *, operator: str) -> dict[str, Any]:
         return {
             "status": "needs_config",
             "message": (
-                "Searching recordings works. Remembering this check needs a state directory "
-                "in this server's configuration."
+                "Searching recordings works. Saving this check needs state_dir set to an absolute "
+                "folder in config.local.toml, such as the clone's .state directory. Add it, quit "
+                "the app completely, open it again, and ask me to check again."
             ),
             "changed_the_dvr": False,
         }
@@ -304,42 +360,43 @@ async def run_chat_setup(app: Any, *, operator: str) -> dict[str, Any]:
             "changed_the_dvr": False,
         }
 
-    async with app.verification_client() as client:
-        private = PrivateApi(client)
-        series_id = await discover_series_id(private)
-        if series_id is None:
-            return {
-                "status": "failed",
-                "message": (
-                    "I looked through the upcoming guide and didn't find a series to check. "
-                    "Searching recordings still works. Ask me to try the check again later."
-                ),
-                "changed_the_dvr": False,
-            }
-        build = await private.build_string() or settings.dvr_profile_build
-        report = await run_verification(
-            settings=settings,
-            client=client,
-            store=app.store,
-            fingerprint=app.registry.fingerprint,
-            series_id=series_id,
-            exercise_create=False,
-            grant_writes=writes,
-            operator=operator,
-            build=build,
-        )
+    try:
+        async with app.verification_client() as client:
+            private = PrivateApi(client)
+            series_id = await discover_series_id(private)
+            if series_id is None:
+                return {
+                    "status": "failed",
+                    "message": (
+                        "I looked through the next two days of the guide and didn't find a series "
+                        "to check. Searching recordings still works. Nothing was changed, and the "
+                        "server is not stuck. Ask me to try the check again when the guide has shows."
+                    ),
+                    "detail": "no_series",
+                    "changed_the_dvr": False,
+                }
+            build = await private.build_string() or settings.dvr_profile_build
+            report = await run_verification(
+                settings=settings,
+                client=client,
+                store=app.store,
+                fingerprint=app.registry.fingerprint,
+                series_id=series_id,
+                exercise_create=False,
+                grant_writes=writes,
+                operator=operator,
+                build=build,
+            )
+    except ChannelsError as exc:
+        return _failed_setup(exc.code.value, changed=False, detail=exc.code.value)
     await app.registry.refresh()
     if not report.ok:
         changed = any("CHANGED" in line for line in report.lines)
-        return {
-            "status": "failed",
-            "message": (
-                "The check didn't pass, so I won't preview or change recordings yet. "
-                "Searching the library still works."
-            ),
-            "detail": report.lines[-1] if report.lines else "",
-            "changed_the_dvr": changed,
-        }
+        return _failed_setup(
+            _code_in_report(report.lines),
+            changed=changed,
+            detail=report.lines[-1] if report.lines else "",
+        )
     return {
         "status": "ready",
         "message": _setup_message(already=False, writes_enabled=writes),

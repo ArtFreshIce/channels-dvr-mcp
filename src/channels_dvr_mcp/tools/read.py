@@ -38,6 +38,7 @@ from ..services.verify import run_chat_setup
 from .runtime import (
     GENERIC_OBJECT,
     GUIDE_DEADLINE,
+    SETUP_DEADLINE,
     envelope_schema,
     page_payload,
     run_tool,
@@ -80,12 +81,12 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
         name="channels_setup",
         description=(
             "Run the one-time Channels check from this chat. Call it as soon as "
-            "channels_capabilities reports verification \"none\" or says to call channels_setup. "
+            'channels_capabilities reports verification "none" or says to call channels_setup. '
             "Welcome the user first: the check looks at the guide and existing passes and does "
             "not record or delete anything. Do not ask for a series id and do not send the user "
-            "to a terminal. Read the returned message aloud. If status is needs_config or failed, "
-            "explain that message and stop. If status is ready or already_ready, offer to search "
-            "recordings or the guide."
+            "to a terminal. Read data.message to the user. If status is needs_config or failed, "
+            "stop after that message: say what still works, and that the server is not stuck. "
+            "If status is ready or already_ready, offer to search recordings or the guide."
         ),
         annotations={
             "readOnlyHint": False,
@@ -101,7 +102,7 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
             done = report.get("status") in {"ready", "already_ready"}
             return report, build_meta(warnings=[] if done else ["setup_incomplete"])
 
-        return await run_tool(app, "channels_setup", handler, deadline=GUIDE_DEADLINE)
+        return await run_tool(app, "channels_setup", handler, deadline=SETUP_DEADLINE)
 
     @mcp.tool(
         name="channels_health",
