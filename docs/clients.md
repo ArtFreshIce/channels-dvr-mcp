@@ -2,6 +2,8 @@
 
 Local apps start this server themselves and talk to it over **stdio**. Use that for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI. ChatGPT on the web cannot start a program on your computer; that path is [authenticated HTTP](deployment.md).
 
+The shortest path is the prompt in the [README](../README.md#get-started). Paste it into the app you want to use. The steps below are what that prompt follows.
+
 ## 1. Install
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -15,29 +17,35 @@ uv run channels-dvr-mcp --version
 
 ## 2. Point it at a DVR
 
-**Real DVR.** Copy the example config to a private file (both names below are gitignored):
+**Real DVR.** Copy the example config to `config.local.toml` (gitignored):
 
 ```bash
 cp config.example.toml config.local.toml
 ```
 
-Edit `config.local.toml`:
+Edit `config.local.toml`. This turns on guide search and recording changes, and confirms those changes in chat. Deletes stay off.
 
 ```toml
 dvr_url = "http://192.168.x.y:8089"
 allowed_dvr_ips = ["192.168.x.y"]
 transport = "stdio"
-
-# Absolute path. A relative state_dir follows the app's working directory.
-# state_dir = "/absolute/path/to/channels-dvr-mcp/.state"
-enable_writes = false
+private_api_profile = "community-2026-12"
+state_dir = "/absolute/path/to/channels-dvr-mcp/.state"
+enable_writes = true
+enable_destructive = false
+require_cli_approval = false
+allowed_actions = ["create_pass", "update_pass", "schedule_airing"]
 ```
+
+`state_dir` must be absolute. A relative path follows the app's working directory, which GUI apps do not set the way a shell does.
+
+To search only, set `enable_writes = false` and remove `require_cli_approval`, `allowed_actions`, and `state_dir`. To allow delete, cancel, and trash later, set `enable_destructive = true` and add `delete_pass`, `cancel_job`, and `trash_recording` to `allowed_actions`.
 
 ```bash
 uv run channels-dvr-mcp --config config.local.toml check-config
 ```
 
-Leave writes off until a search works. Enabling them is covered in the [user guide](user-guide.md).
+A second app needs its own file, for example `config.chatgpt.toml`, with `state_dir` set to a different absolute directory such as `/absolute/path/to/channels-dvr-mcp/.state/chatgpt`. Point that app's `--config` argument at the copy. One state directory serves one process.
 
 **No DVR yet.** In one terminal, `uv run channels-dvr-mcp fake-dvr --fake-port 18089`. Point the client at `config.example.toml` instead of `config.local.toml`. The fake DVR must stay running.
 
@@ -55,7 +63,9 @@ GUI apps often do not see your shell `PATH`. Use the absolute `uv` from `which u
 
 No environment variables are required. The config file holds the DVR address. Logs go to stderr. The process stays quiet on stdout until the app sends MCP messages.
 
-After the app connects, ask: “Call channels_capabilities, then channels_health.” A healthy read-only server can list shows and recordings. Empty guide results never prove a program will not air; see the [user guide](user-guide.md).
+Quit the app completely and reopen it, then start a new chat and say hi. The model calls `channels_setup`. That check runs inside the chat. It does not record or delete anything. A healthy server can then list shows and recordings. Empty guide results never prove a program will not air; see the [user guide](user-guide.md).
+
+A recording change can take up to a minute while Channels rebuilds the schedule. If the result is unknown, ask the model to check that operation. Leave the same change unsent.
 
 ## Cursor
 
@@ -100,9 +110,9 @@ The Mac and Windows apps can launch a local server. Web and phone chats use a [r
 | Type | **STDIO** |
 | Command to launch | `/absolute/path/to/uv` |
 | Arguments | one per row: `--directory`, `<repo>`, `run`, `channels-dvr-mcp`, `--config`, `<repo>/config.local.toml`, `--transport`, `stdio` |
-| Environment variables | leave empty |
+| Environment variables | leave empty when `--config` already points at this app's file |
 | Environment variable passthrough | leave empty |
-| Working directory | `<repo>` (required when `state_dir` in the config is relative) |
+| Working directory | `<repo>` |
 
 3. Save, then **Restart** if the dialog offers it.
 4. In the composer, type `/mcp` and confirm **Channels DVR** is connected.
@@ -211,5 +221,6 @@ Start `gemini`, then ask it to call `channels_health`. Leave `trust` unset so to
 
 - `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv`.
 - `check-config` fails: fix `dvr_url` and `allowed_dvr_ips` before blaming the app. See [troubleshooting](troubleshooting.md).
+- Startup says another process is already using this `state_dir`: Cursor or another app already launched this config. Stop that copy, or give this app a config whose `state_dir` is a different absolute path. One state directory serves one process.
 - Tools are missing: fully quit and reopen the app. A reload of one window is not always enough.
 - Writes say approval is required: that is the default. Approve on a terminal with the same `--config`, or set `require_cli_approval = false` only for a trusted local stdio config. See [security](security.md).

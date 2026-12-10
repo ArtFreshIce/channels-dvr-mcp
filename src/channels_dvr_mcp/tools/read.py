@@ -34,6 +34,7 @@ from ..models.tools import (
     UuidStr,
 )
 from ..policy import Principal
+from ..services.verify import run_chat_setup
 from .runtime import (
     GENERIC_OBJECT,
     GUIDE_DEADLINE,
@@ -74,6 +75,33 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
             return report, build_meta(warnings=report.pop("warnings"))
 
         return await run_tool(app, "channels_capabilities", handler)
+
+    @mcp.tool(
+        name="channels_setup",
+        description=(
+            "Run the one-time Channels check from this chat. Call it as soon as "
+            "channels_capabilities reports verification \"none\" or says to call channels_setup. "
+            "Welcome the user first: the check looks at the guide and existing passes and does "
+            "not record or delete anything. Do not ask for a series id and do not send the user "
+            "to a terminal. Read the returned message aloud. If status is needs_config or failed, "
+            "explain that message and stop. If status is ready or already_ready, offer to search "
+            "recordings or the guide."
+        ),
+        annotations={
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        output_schema=envelope_schema(GENERIC_OBJECT),
+    )
+    async def channels_setup() -> ToolResult:
+        async def handler(principal: Principal) -> tuple[Any, Any]:
+            report = await run_chat_setup(app, operator=principal.subject)
+            done = report.get("status") in {"ready", "already_ready"}
+            return report, build_meta(warnings=[] if done else ["setup_incomplete"])
+
+        return await run_tool(app, "channels_setup", handler, deadline=GUIDE_DEADLINE)
 
     @mcp.tool(
         name="channels_health",
@@ -220,8 +248,7 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
             if not app.registry.preview_enabled():
                 raise ChannelsError(
                     ErrorCode.UNSUPPORTED_CAPABILITY,
-                    "Pass matches need a local verification record for preview "
-                    "(run `channels-dvr-mcp verify`).",
+                    "Pass matches need a local check first. Call channels_setup, then try again.",
                     details={"capability": "preview"},
                 )
             result = await app.passes.list_matches(pass_id)
@@ -310,7 +337,8 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
         name="channels_get_operation",
         description=(
             "Get the status of a previously executed change by operation_id. For an 'unknown' "
-            "operation this performs a safe re-read to try to reconcile it; it never resubmits."
+            "operation this re-reads the DVR and closes it: succeeded if the change is there, "
+            "failed if it is not. It never resubmits the write and never requires a terminal command."
         ),
         annotations=READ_ONLY,
         output_schema=envelope_schema(GENERIC_OBJECT),

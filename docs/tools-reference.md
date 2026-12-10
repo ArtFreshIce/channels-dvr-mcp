@@ -25,6 +25,7 @@ Errors use MCP `isError` with a structured `error` object (`code`, `message`, `r
 | Tool | Scopes | Notes |
 | --- | --- | --- |
 | `channels_capabilities` | `channels:read` | Features, blockers, write policy; no secrets |
+| `channels_setup` | `channels:read` | In-chat guide/pass check; records verification; does not record or delete |
 | `channels_health` | `channels:read` | MCP + DVR reachability summary |
 | `channels_list_shows` | `channels:read` | Optional `query`, paging |
 | `channels_list_recordings` | `channels:read` | `kind`, `show_id`, `query`, `watched`, paging |
@@ -59,7 +60,7 @@ Common paging inputs: `limit` (1–100, default 25), opaque `cursor`.
 
 ### `channels_execute_change`
 
-Inputs: `plan_id` (UUID), `idempotency_key` (UUID). Output includes `operation_id` and `status`: `succeeded` | `pending` | `unknown` | `failed`.
+Inputs: `plan_id` (UUID), `idempotency_key` (UUID). Output includes `operation_id` and `status`: `succeeded` | `pending` | `unknown` | `failed`. A write waits up to 60 seconds for Channels to reply. `unknown` is closed by `channels_get_operation`, which re-reads the DVR and does not send the change again.
 
 ## Limits (summary)
 

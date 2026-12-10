@@ -25,7 +25,7 @@ Referenced community threads are listed per-operation in the manifest (`source_u
 
 ## Write actions (C, locally verified)
 
-`create_pass`, `update_pass`, `delete_pass`, `schedule_airing`, `cancel_job`, and `trash_recording` are implemented against community-evidenced private routes. Operators unlock them with `channels-dvr-mcp verify --exercise-create` on a designated test DVR. Manifest `unregistered_actions` is empty in 0.3.0.
+`create_pass`, `update_pass`, `delete_pass`, `schedule_airing`, `cancel_job`, and `trash_recording` are implemented against community-evidenced private routes. Operators unlock them with `channels_setup` in chat (or `channels-dvr-mcp verify` on a designated test DVR). Manifest `unregistered_actions` is empty in 0.3.0.
 
 ## Redaction rules for contributors
 

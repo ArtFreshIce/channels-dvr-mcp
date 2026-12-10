@@ -28,6 +28,7 @@ async def test_tool_list_is_read_only_by_default(read_tools: Tools) -> None:
     names = {t.name for t in await read_tools.client.list_tools()}
     assert names == {
         "channels_capabilities",
+        "channels_setup",
         "channels_health",
         "channels_list_shows",
         "channels_list_recordings",
@@ -50,8 +51,11 @@ async def test_every_tool_has_annotations_and_output_schema(read_tools: Tools) -
         assert tool.output_schema, tool.name
         assert tool.description
         assert len(tool.description) > 40
-        if tool.name != "channels_prepare_change":
+        if tool.name not in {"channels_prepare_change", "channels_setup"}:
             assert tool.annotations.read_only_hint is True, tool.name
+        if tool.name == "channels_setup":
+            assert tool.annotations.read_only_hint is False
+            assert tool.annotations.destructive_hint is False
 
 
 async def test_list_shows_paging_and_filter(read_tools: Tools) -> None:

@@ -32,7 +32,7 @@ Healthcheck uses `channels-dvr-mcp healthcheck --local` → `/healthz` so a down
 
 - Back up `config.toml` and the state volume via NAS tools.
 - After restore: treat pending plans/approvals as invalid; keep operation history for reconciliation.
-- Upgrades: pin image digests, disable writes, verify reads, re-run `verify` if the DVR build changed, then re-enable writes deliberately.
+- Upgrades: pin image digests, disable writes, verify reads, re-run `channels_setup` if the DVR build changed, then re-enable writes deliberately.
 - Never downgrade the SQLite schema blindly — restore a matching image + state pair.
 
 ## Release checklist (maintainers)

@@ -124,12 +124,19 @@ class CapabilityRegistry:
         return self._settings.private_api_profile is not None and self.is_verified(CAP_PREVIEW)
 
     def observed_defaults(self) -> dict[str, Any] | None:
-        """Retention-like defaults observed on the pass the operator's verification created."""
+        """Retention-like defaults observed on the pass the operator's verification created.
+
+        An empty dict means the check granted writes without creating a pass, so the
+        DVR's defaults are still unknown.
+        """
         from .private import sanitize_observed_defaults
 
         for rec in self._valid_records():
-            if CAP_CREATE in rec.capabilities:
-                return sanitize_observed_defaults(rec.observed_defaults)
+            if CAP_CREATE not in rec.capabilities:
+                continue
+            cleaned = sanitize_observed_defaults(rec.observed_defaults)
+            if cleaned:
+                return cleaned
         return None
 
     @property
@@ -164,9 +171,7 @@ class CapabilityRegistry:
         cap = action_capability(action)
         reasons = self.action_blockers(action)
         if not self.is_verified(cap):
-            reasons.append(
-                "no local verification record: run `channels-dvr-mcp verify --exercise-create`"
-            )
+            reasons.append("not checked yet: call channels_setup")
         if not self._settings.enable_writes:
             reasons.append("writes are disabled (enable_writes=false)")
         elif action not in self._settings.allowed_actions:
@@ -196,7 +201,7 @@ class CapabilityRegistry:
         preview_reason = no_profile or (
             None
             if self.is_verified(CAP_PREVIEW)
-            else "no local verification record: run `channels-dvr-mcp verify`"
+            else "not checked yet: call channels_setup"
         )
         items.append(
             CapabilityItem(

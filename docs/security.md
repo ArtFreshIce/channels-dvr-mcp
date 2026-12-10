@@ -21,7 +21,7 @@ Full threat model: `DESIGN.md` §8–§9. This page is the operator-facing summa
 
 ## Operator verification (`verify`)
 
-Private writes need a **local verification record**, not a config flag.
+Private writes need a **local verification record**, not a config flag. In chat, the model runs `channels_setup`. That checks the guide and passes, records the result, and does not create or delete a pass. The CLI below is the optional terminal form of the same check.
 
 ```bash
 channels-dvr-mcp --config config.toml verify --series-id <GUIDE_SERIES_ID>

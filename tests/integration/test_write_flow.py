@@ -681,30 +681,24 @@ async def test_lost_response_is_unknown_then_reconciled_without_resubmitting(h: 
     assert h.creates() == 2  # reconciliation never re-sends
 
 
-async def test_unconfirmable_write_stays_unknown_and_blocks_further_writes(h: Harness) -> None:
+async def test_unconfirmable_write_is_cleared_by_reread_without_a_terminal(h: Harness) -> None:
     plan_id = await h.ready_plan()
     h.fake.drop_create = True  # DVR says 200 but nothing was created
     result = await h.execute(plan_id)
     data = result["data"]
     assert data["status"] == "unknown"
     assert "OUTCOME_UNKNOWN" in data["warning"]
-    got = await h.tools.ok("channels_get_operation", operation_id=data["operation_id"])
-    assert got["status"] == "unknown"  # a failed read-back never marks it failed
 
-    # A second approved plan is blocked until the operator resolves the first.
+    # The next change re-reads, sees the pass was not created, and proceeds.
     h.fake.drop_create = False
     second = await h.prepare("SR1002", "Second")
     await h.approve(second["plan_id"])
-    blocked = await h.execute(second["plan_id"])
-    assert blocked["error"]["code"] == "OUTCOME_UNKNOWN"
-    assert blocked["error"]["details"]["blocking_operation_id"] == data["operation_id"]
-    assert h.creates() == 2
-
-    from channels_dvr_mcp.services.approval import resolve_operation
-
-    assert await resolve_operation(h.store, data["operation_id"], "failed", "op@test")
     retried = await h.execute(second["plan_id"])
     assert retried["data"]["status"] == "succeeded"
+    assert h.creates() == 3
+    closed = await h.tools.ok("channels_get_operation", operation_id=data["operation_id"])
+    assert closed["status"] == "failed"
+    assert closed["evidence"]["applied"] is False
 
 
 async def test_upstream_5xx_on_write_is_unknown_not_failed(h: Harness) -> None:
@@ -772,12 +766,15 @@ async def test_restart_expires_open_plans_and_marks_inflight_unknown(
         assert recovered.state == "unknown"
         state = await h2.tools.ok("channels_get_plan", plan_id=spare["plan_id"])
         assert state["state"] == "expired"
-        # The in-flight operation blocks new writes until resolved.
+        # The interrupted write never landed. A re-read clears it and the next change proceeds.
         await h2.verify("SR1003", exercise=False)
         fresh = await h2.prepare("SR1002", "After restart")
         await h2.approve(fresh["plan_id"])
-        blocked = await h2.execute(fresh["plan_id"])
-        assert blocked["error"]["code"] == "OUTCOME_UNKNOWN"
+        continued = await h2.execute(fresh["plan_id"])
+        assert continued["data"]["status"] == "succeeded"
+        closed = await h2.store.get_operation(op_id)
+        assert closed is not None
+        assert closed.state == "failed"
 
 
 async def test_state_survives_restart_for_idempotency(fake: FakeDvr, state_dir: Path) -> None:
@@ -792,6 +789,35 @@ async def test_state_survives_restart_for_idempotency(fake: FakeDvr, state_dir: 
 
 
 # -- verification harness ------------------------------------------------------------------
+
+
+async def test_chat_setup_checks_without_a_disposable_pass(h: Harness) -> None:
+    result = await h.tools.ok("channels_setup")
+    assert result["status"] == "ready"
+    assert result["changed_the_dvr"] is False
+    assert "terminal" not in result["message"].lower()
+    assert h.creates() == 0
+    caps = await h.tools.ok("channels_capabilities")
+    status = {c["key"]: c["status"] for c in caps["capabilities"]}
+    assert status["preview"] == "available"
+    assert status["create_pass"] == "available"
+    plan = await h.prepare()
+    assert "create_unverified" not in plan["blockers"]
+    assert "server_preview_unverified" not in plan["blockers"]
+    assert "retention_defaults_unknown" in plan["blockers"]
+    again = await h.tools.ok("channels_setup")
+    assert again["status"] == "already_ready"
+    assert h.creates() == 0
+
+
+async def test_chat_setup_refuses_a_preview_that_mutates(h: Harness) -> None:
+    h.fake.mutate_on_test = True
+    result = await h.tools.ok("channels_setup")
+    assert result["status"] == "failed"
+    assert result["changed_the_dvr"] is True
+    assert h.creates() == 0
+    caps = await h.tools.ok("channels_capabilities")
+    assert caps["verification"] == "none"
 
 
 async def test_verification_detects_a_preview_endpoint_that_mutates(h: Harness) -> None:

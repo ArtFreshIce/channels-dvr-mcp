@@ -1,5 +1,7 @@
 # Installation
 
+A new install is the prompt in the [README](../README.md#get-started): paste it into Cursor, ChatGPT, Claude, or Gemini. The steps on this page are the same work, done by hand. Per-app settings: [clients.md](clients.md).
+
 ## Requirements
 
 - Python **3.12** or **3.13** (3.12 is the baseline)
@@ -36,11 +38,10 @@ uv run channels-dvr-mcp --config config.example.toml --transport stdio
 
 ## Pointing at a real Channels DVR
 
-1. Copy `config.example.toml` to a private file (for example `config.dev.toml`).
-2. Set `dvr_url = "http://192.168.x.y:8089"`.
-3. Set `allowed_dvr_ips` to that host (IP or CIDR). Loopback-only targets may omit the allowlist.
-4. Run `channels-dvr-mcp --config config.dev.toml check-config`.
-5. Launch with `--transport stdio` from your MCP host.
+1. Copy `config.example.toml` to `config.local.toml` (gitignored).
+2. Set `dvr_url`, `allowed_dvr_ips`, `private_api_profile`, and an absolute `state_dir` as in [clients.md](clients.md).
+3. Run `uv run channels-dvr-mcp --config config.local.toml check-config`.
+4. Launch with `--transport stdio` from your MCP host.
 
 Do **not** forward DVR port 8089 to the public internet.
 

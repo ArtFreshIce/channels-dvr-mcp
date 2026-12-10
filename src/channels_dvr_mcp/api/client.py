@@ -51,6 +51,11 @@ BREAKER_THRESHOLD = 5
 BREAKER_OPEN_SECONDS = 30.0
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 TIMEOUTS = httpx.Timeout(connect=3.0, read=15.0, write=10.0, pool=3.0)
+# A pass update can reschedule jobs before Channels writes the HTTP reply. The NFL padding
+# change applied and still exceeded the 15s read timeout, so writes wait longer. Reads stay
+# at 15s. 60s fits inside the 90s execute-tool deadline with room for the confirming re-read.
+WRITE_TIMEOUTS = httpx.Timeout(connect=3.0, read=60.0, write=10.0, pool=3.0)
+WRITE_DEADLINE_SECONDS = 60.0
 
 
 @dataclass(frozen=True)
@@ -404,6 +409,7 @@ class DvrClient:
         if self.target.scheme == "https" and not _is_ip_literal(self.target.host):
             extensions["sni_hostname"] = self.target.host
         self.stats.requests += 1
+        timeout = WRITE_TIMEOUTS if route.kind is Kind.WRITE else TIMEOUTS
         async with self._http.stream(
             route.method,
             url,
@@ -411,6 +417,7 @@ class DvrClient:
             json=json_body if route.has_body else None,
             headers=headers,
             extensions=extensions,
+            timeout=timeout,
         ) as response:
             return await self._handle_response(route, response)
 

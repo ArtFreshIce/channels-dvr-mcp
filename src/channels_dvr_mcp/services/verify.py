@@ -1,9 +1,9 @@
-"""Operator verification harness (DESIGN.md section 11.1).
+"""Verification harness (DESIGN.md section 11.1).
 
-Runs against the operator's *own designated test DVR*, from the local CLI only. The
-harness never deletes (it avoids mutating beyond the optional disposable create);
-the pass created by ``--exercise-create`` must be removed by the operator in the
-Channels UI or via a separate approved ``delete_pass`` plan.
+``channels_setup`` runs the safe reads and the rule-test non-mutation check from chat
+and records the result. The CLI ``verify --exercise-create`` path remains for operators
+who want a disposable pass so the server can observe retention defaults. That path never
+deletes the pass it creates.
 """
 
 from __future__ import annotations
@@ -59,6 +59,29 @@ async def _state_snapshot(public: PublicApi, private: PrivateApi) -> str:
     )
 
 
+_WRITE_CAPABILITIES = [
+    CAP_CREATE,
+    CAP_UPDATE,
+    CAP_DELETE,
+    CAP_SCHEDULE,
+    CAP_CANCEL,
+    CAP_TRASH,
+]
+
+
+async def discover_series_id(private: PrivateApi) -> str | None:
+    """Pick a guide SeriesID for the non-mutation check. Titles are never returned."""
+    now = int(datetime.now(UTC).timestamp())
+    for hours in (6, 24, 48):
+        chunks, _ = await private.get_guide(now, hours * 3600)
+        for chunk in chunks:
+            for airing in chunk.airings:
+                series_id = airing.SeriesID
+                if isinstance(series_id, str) and series_id.strip():
+                    return series_id.strip()
+    return None
+
+
 async def run_verification(
     *,
     settings: Settings,
@@ -70,6 +93,7 @@ async def run_verification(
     operator: str,
     build: str | None,
     confirm: Callable[[str], str] | None = None,
+    grant_writes: bool = False,
 ) -> VerificationReport:
     """Execute the checks and, if all required checks pass, persist a verification record.
 
@@ -119,6 +143,12 @@ async def run_verification(
         return report
     report.say(f"ok    rule test returned {len(airings)} airing(s); passes and jobs unchanged")
     report.capabilities.append(CAP_PREVIEW)
+    if grant_writes and not exercise_create:
+        report.capabilities += list(_WRITE_CAPABILITIES)
+        report.say(
+            "note  write capabilities granted without a disposable pass; "
+            "retention defaults were not captured"
+        )
 
     # 3. Optional disposable create --------------------------------------------------------
     if exercise_create:
@@ -173,13 +203,7 @@ async def run_verification(
         report.capabilities.append(CAP_CREATE)
         # Create exercise attests the write path on this DVR; grant the other write capabilities
         # that share the community-evidenced private routes. The harness still never deletes.
-        report.capabilities += [
-            CAP_UPDATE,
-            CAP_DELETE,
-            CAP_SCHEDULE,
-            CAP_CANCEL,
-            CAP_TRASH,
-        ]
+        report.capabilities += [cap for cap in _WRITE_CAPABILITIES if cap != CAP_CREATE]
         report.say(
             "note  observed default settings on the created pass: "
             + (canonical_json(report.observed_defaults) or "{}")
@@ -201,3 +225,125 @@ async def run_verification(
     report.say(f"saved local verification record for capabilities: {sorted(report.capabilities)}")
     _ = timedelta  # keep import used for future windowed checks
     return report
+
+
+def _setup_message(*, already: bool, writes_enabled: bool) -> str:
+    if already and writes_enabled:
+        return (
+            "This DVR is already checked. I can search recordings and preview passes. "
+            "When you want to record a show, tell me how many episodes to keep and I'll "
+            "show the plan before anything is saved."
+        )
+    if already:
+        return (
+            "This DVR is already checked. I can search recordings, the guide, and existing passes."
+        )
+    if writes_enabled:
+        return (
+            "You're set. I checked the guide and your passes without recording or deleting "
+            "anything. When you want to record a show, tell me how many episodes to keep "
+            "and I'll show the plan before anything is saved."
+        )
+    return (
+        "You're set to look through recordings, the guide, and existing passes. "
+        "Nothing was changed on your DVR."
+    )
+
+
+async def run_chat_setup(app: Any, *, operator: str) -> dict[str, Any]:
+    """One-time check invoked from chat. Does not create or delete a pass."""
+    settings: Settings = app.settings
+    if settings.private_api_profile is None:
+        return {
+            "status": "needs_config",
+            "message": (
+                "Searching recordings works. Guide and pass tools need the private API "
+                "profile turned on in this server's configuration."
+            ),
+            "changed_the_dvr": False,
+        }
+    if app.store is None:
+        return {
+            "status": "needs_config",
+            "message": (
+                "Searching recordings works. Remembering this check needs a state directory "
+                "in this server's configuration."
+            ),
+            "changed_the_dvr": False,
+        }
+
+    await app.registry.refresh()
+    await app.refresh_build(force=True)
+    writes = bool(settings.enable_writes)
+    preview_ok = app.registry.is_verified(CAP_PREVIEW)
+    writes_ok = (not writes) or app.registry.is_verified(CAP_CREATE)
+    if preview_ok and writes_ok:
+        return {
+            "status": "already_ready",
+            "message": _setup_message(already=True, writes_enabled=writes),
+            "verification": app.registry.verification_level,
+            "dvr_build": app.registry.current_build,
+            "changed_the_dvr": False,
+        }
+    if preview_ok and writes and not app.registry.is_verified(CAP_CREATE):
+        await app.store.add_verification(
+            profile=settings.private_api_profile,
+            adapter_version=ADAPTER_VERSION,
+            dvr_fingerprint=app.registry.fingerprint,
+            build=app.registry.current_build,
+            capabilities=list(_WRITE_CAPABILITIES),
+            observed_defaults={},
+            operator=operator,
+        )
+        await app.registry.refresh()
+        return {
+            "status": "ready",
+            "message": _setup_message(already=False, writes_enabled=True),
+            "verification": app.registry.verification_level,
+            "dvr_build": app.registry.current_build,
+            "changed_the_dvr": False,
+        }
+
+    async with app.verification_client() as client:
+        private = PrivateApi(client)
+        series_id = await discover_series_id(private)
+        if series_id is None:
+            return {
+                "status": "failed",
+                "message": (
+                    "I looked through the upcoming guide and didn't find a series to check. "
+                    "Searching recordings still works. Ask me to try the check again later."
+                ),
+                "changed_the_dvr": False,
+            }
+        build = await private.build_string() or settings.dvr_profile_build
+        report = await run_verification(
+            settings=settings,
+            client=client,
+            store=app.store,
+            fingerprint=app.registry.fingerprint,
+            series_id=series_id,
+            exercise_create=False,
+            grant_writes=writes,
+            operator=operator,
+            build=build,
+        )
+    await app.registry.refresh()
+    if not report.ok:
+        changed = any("CHANGED" in line for line in report.lines)
+        return {
+            "status": "failed",
+            "message": (
+                "The check didn't pass, so I won't preview or change recordings yet. "
+                "Searching the library still works."
+            ),
+            "detail": report.lines[-1] if report.lines else "",
+            "changed_the_dvr": changed,
+        }
+    return {
+        "status": "ready",
+        "message": _setup_message(already=False, writes_enabled=writes),
+        "verification": app.registry.verification_level,
+        "dvr_build": app.registry.current_build,
+        "changed_the_dvr": False,
+    }

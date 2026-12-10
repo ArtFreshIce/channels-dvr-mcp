@@ -5,22 +5,22 @@ Honest status as of **0.3.0**.
 | Surface | Evidence | Synthetic fake DVR | Project-verified live build | Locally verifiable |
 | --- | --- | --- | --- | --- |
 | `/api/v1/shows|episodes|movies|jobs` | D (vendor docs) | Yes | No | Yes |
-| `/dvr/rules`, `/dvr/programs` | C | Yes (fake shapes) | No | Yes (`verify`) |
+| `/dvr/rules`, `/dvr/programs` | C | Yes (fake shapes) | No | Yes (`channels_setup` or `verify`) |
 | `/devices/ANY/guide` | C | Yes | No | Yes |
 | `POST /dvr/rules/test` | C | Yes | No | Yes (non-mutation check / pass matches) |
-| `POST /dvr/rules/new` | C | Yes | No | Yes (`--exercise-create`) |
-| `PUT/DELETE /dvr/rules/{id}` | C | Yes | No | Yes (create exercise unlocks) |
-| `POST /dvr/jobs/new`, `DELETE /dvr/jobs/{id}` | C | Yes | No | Yes (create exercise unlocks) |
-| `DELETE /dvr/files/{id}` (trash) | C | Yes | No | Yes (create exercise unlocks; refuse locked) |
+| `POST /dvr/rules/new` | C | Yes | No | Yes (`channels_setup`; optional `--exercise-create`) |
+| `PUT/DELETE /dvr/rules/{id}` | C | Yes | No | Yes (`channels_setup`) |
+| `POST /dvr/jobs/new`, `DELETE /dvr/jobs/{id}` | C | Yes | No | Yes (`channels_setup`) |
+| `DELETE /dvr/files/{id}` (trash) | C | Yes | No | Yes (`channels_setup`; refuse locked) |
 | `GET /status` build string | H | Optional | No | Best-effort only |
 
 ## How to read this
 
 - **Synthetic**: CI and the bundled `fake-dvr` exercise adapters with sanitized fixtures.
 - **Project-verified**: a maintainer-committed manifest entry with build id, capture date, and fixture hash. **None yet.**
-- **Locally verified**: your operator `verify` record unlocks writes for **your** DVR fingerprint only.
+- **Locally verified**: `channels_setup` in chat, or the operator `verify` command, records a check for **your** DVR only. Chat setup does not create a pass.
 
-A Channels DVR upgrade can invalidate local verification when a build string is known and changes. Public reads continue when shapes still validate; private writes stay off until you re-verify.
+A Channels DVR upgrade can invalidate that record when a build string is known and changes. Public reads continue when shapes still validate; private writes stay off until the next `channels_setup`.
 
 ## Client / protocol
 

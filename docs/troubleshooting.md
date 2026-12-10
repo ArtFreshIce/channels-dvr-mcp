@@ -17,7 +17,7 @@ Run `channels-dvr-mcp check-config`.
 ## `UNSUPPORTED_CAPABILITY`
 
 - Private tools need `private_api_profile`.
-- Writes need local `verify` plus flags/allowlist (`verify --exercise-create` unlocks the full write set).
+- Writes and pass previews need `channels_setup` from chat, plus the write flags and allowlist. The optional CLI `verify --exercise-create` only captures default retention by creating a disposable pass.
 
 ## `WRITE_DISABLED` / `FORBIDDEN` / `APPROVAL_REQUIRED`
 
@@ -38,7 +38,7 @@ Cursors are per-process (HMAC key not persisted) and TTL ~5 minutes. Restart the
 
 ## `OUTCOME_UNKNOWN`
 
-A write was dispatched but the outcome was not proven. **Do not** create again. Inspect `channels_get_operation` and the Channels UI; operator may `resolve` after confirmation.
+A write was sent, and the server could not yet prove what Channels did. The model calls `channels_get_operation`. That re-read marks the change succeeded when it is visible and failed when it is absent, and later changes can proceed. Leave the same change unsent. A pass update can take up to 60 seconds while Channels rebuilds jobs; reads still time out at 15 seconds. The CLI `resolve` command is only for a re-read that cannot reach the DVR.
 
 ## Container unhealthy / restart loop
 
@@ -48,4 +48,5 @@ Healthcheck must hit `/healthz` (Compose template does). Do not healthcheck `/re
 
 - Stdio: ensure the host launches this process and does not wrap stdout. GUI apps often lack your shell `PATH`; set the command to the absolute `uv` from `which uv`. See [clients.md](clients.md).
 - A relative `state_dir` (such as `.state`) is resolved from the app's working directory. Set that directory to the clone, or use an absolute `state_dir`.
+- `another channels-dvr-mcp process is already using this state_dir`: a second app (for example ChatGPT while Cursor is connected) cannot share that directory. Stop the other process, or point each app at its own `state_dir`.
 - HTTP: check bearer token `iss`/`aud`/`exp`/`sub`, Host/Origin allowlists, and that the path is `/mcp`.

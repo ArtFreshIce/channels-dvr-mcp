@@ -1,5 +1,5 @@
 # Example configuration for local development with the synthetic fake DVR.
-# Copy to config.dev.toml (gitignored) and adjust. Never commit real secrets,
+# Copy to config.local.toml (gitignored) and adjust. Never commit real secrets,
 # household DVR metadata, or production OIDC settings with private keys.
 
 dvr_url = "http://127.0.0.1:18089"
@@ -7,7 +7,8 @@ dvr_url = "http://127.0.0.1:18089"
 transport = "stdio"
 log_level = "INFO"
 
-# Writes stay off until you intentionally enable them and run `verify`.
+# Writes stay off in this fake-DVR example. A real DVR uses config.local.toml;
+# see docs/clients.md. The in-chat check is channels_setup.
 enable_writes = false
 enable_destructive = false
 # require_cli_approval = true   # set false only for trusted local stdio (chat confirm)

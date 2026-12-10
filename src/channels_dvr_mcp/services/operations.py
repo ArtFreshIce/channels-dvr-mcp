@@ -316,9 +316,9 @@ class OperationsService:
             blockers.append("retention_defaults_unknown")
             retention = {
                 "known": False,
-                "note": "The DVR's effective retention/keep defaults for a new pass have not been "
-                "captured. Run `channels-dvr-mcp verify --exercise-create` on a test pass, "
-                "or set keep_num/keep_only/limit/rerecord explicitly.",
+                "note": "The DVR's default keep settings are unknown. Ask the user how many "
+                "episodes to keep (keep_num, and keep_only if they want only new episodes) "
+                "and prepare again with those fields. Do not send them to a terminal.",
             }
         else:
             retention = {
@@ -995,7 +995,7 @@ class OperationsService:
         op = await store.get_operation(operation_id)
         if op is None or op.principal != principal.key:
             raise ChannelsError(ErrorCode.NOT_FOUND, "No such operation.")
-        if op.state == "unknown" and op.action == Action.CREATE_PASS.value:
+        if op.state == "unknown":
             op = await self.reconcile(op)
         return self._operation_view(op)
 
@@ -1073,13 +1073,28 @@ class OperationsService:
                 "This idempotency key was already used for a different plan.",
             )
         if outcome == "blocked" and op is not None:
-            raise ChannelsError(
-                ErrorCode.OUTCOME_UNKNOWN,
-                "An earlier write has an unresolved outcome and blocks further changes until it "
-                "is reconciled.",
-                retryable=False,
-                details={"blocking_operation_id": op.id},
-            )
+            op = await self.reconcile(op)
+            if op.state != "unknown":
+                outcome, op = await store.begin_execution(
+                    plan_id=plan.id,
+                    principal=principal.key,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
+                    operation_id=operation_id,
+                    action=plan.action,
+                    dvr_fingerprint=self._registry.fingerprint,
+                    initial_result=initial_result,
+                )
+            if outcome == "replay" and op is not None:
+                return self._operation_view(op)
+            if outcome == "blocked" and op is not None:
+                raise ChannelsError(
+                    ErrorCode.OUTCOME_UNKNOWN,
+                    "An earlier write could not be checked because the DVR could not be re-read. "
+                    "Try this change again in a moment. Do not run a terminal command.",
+                    retryable=True,
+                    details={"blocking_operation_id": op.id},
+                )
         if outcome != "started" or op is None:
             raise ChannelsError(
                 ErrorCode.APPROVAL_REQUIRED, "The plan is no longer approved for execution."
@@ -1519,23 +1534,43 @@ class OperationsService:
         return None
 
     async def reconcile(self, op: OperationRow) -> OperationRow:
-        """Use safe reads to resolve an ``unknown`` create. Never resubmits; never marks failed."""
+        """Re-read the DVR and close an ``unknown`` operation. Never resubmits the write.
+
+        A re-read that shows the change marks it succeeded. A re-read that shows it did not
+        apply marks it failed so later changes are not stuck behind a terminal command.
+        A re-read that cannot reach the DVR leaves the operation unknown.
+        """
+        if op.state != "unknown":
+            return op
         store = self._need_store()
+        plan = await store.get_plan(op.plan_id)
+        if plan is None:
+            return op
         context = dict(op.result or {})
         try:
-            found = await self._find_created(context)
+            post = await self._postcondition(Action(op.action), plan, context)
         except ChannelsError:
             return op
-        if found is None:
-            return op
-        context["resulting_pass"] = to_pass(found[0]).model_dump(mode="json")
-        context["evidence"] = {
-            "verified_by_reread": True,
-            "matching_new_passes": found[1],
-            "reconciled": True,
-        }
-        await store.finish_operation(op.id, "succeeded", context)
-        await store.audit("operation_reconciled", None, {"operation_id": op.id})
+        if post is None:
+            context["message"] = (
+                "A later read did not show this change on the DVR. It was not sent again."
+            )
+            context["evidence"] = {
+                "verified_by_reread": True,
+                "reconciled": True,
+                "applied": False,
+            }
+            state = "failed"
+        else:
+            context.update(post)
+            evidence = dict(post.get("evidence") or {})
+            evidence["reconciled"] = True
+            context["evidence"] = evidence
+            state = "succeeded"
+        await store.finish_operation(op.id, state, context)
+        await store.audit(
+            "operation_reconciled", None, {"operation_id": op.id, "state": state}
+        )
         refreshed = await store.get_operation(op.id)
         return refreshed or op
 

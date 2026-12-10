@@ -6,10 +6,11 @@ open and close the HTTP client and the SQLite state store.
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
@@ -126,6 +127,21 @@ class App:
 
     async def __aexit__(self, *exc: object) -> None:
         await self.stop()
+
+    @contextlib.asynccontextmanager
+    async def verification_client(self) -> AsyncIterator[DvrClient]:
+        """Short-lived client allowed to POST the rule-test probe during setup."""
+        client = DvrClient(
+            self.settings,
+            transport=self._transport,
+            resolver=self._resolver,
+            preview_enabled=lambda: True,
+        )
+        await client.start()
+        try:
+            yield client
+        finally:
+            await client.close()
 
     async def refresh_build(self, force: bool = False) -> None:
         """Best-effort DVR build detection (evidence H); only when a private profile is set."""

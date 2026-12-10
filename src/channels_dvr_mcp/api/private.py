@@ -27,7 +27,7 @@ from ..models.tools import (
     MAX_MATCH_VALUE_CHARS,
 )
 from ..models.wire import GuideAiringWire, GuideChannelWire, GuideGroupWire, parse_guide_airing
-from .client import DvrClient, WriteGrant
+from .client import WRITE_DEADLINE_SECONDS, DvrClient, WriteGrant
 
 # Writable / interpreted pass keys. Read-only server fields are ignored, not "unsupported".
 SUPPORTED_PASS_KEYS = frozenset(
@@ -394,7 +394,9 @@ class PrivateApi:
 
     async def create_rule(self, body: dict[str, Any], grant: WriteGrant) -> None:
         """POST /dvr/rules/new, sent at most once. The reply body is never trusted."""
-        await self._client.request("rules.new", json_body=body, grant=grant, deadline_s=30.0)
+        await self._client.request(
+            "rules.new", json_body=body, grant=grant, deadline_s=WRITE_DEADLINE_SECONDS
+        )
 
     async def get_rule(self, pass_id: str) -> RawPass | None:
         resp = await self._client.request("rules.get", path_params={"id": pass_id})
@@ -406,20 +408,28 @@ class PrivateApi:
             path_params={"id": pass_id},
             json_body=body,
             grant=grant,
-            deadline_s=30.0,
+            deadline_s=WRITE_DEADLINE_SECONDS,
         )
 
     async def delete_rule(self, pass_id: str, grant: WriteGrant) -> None:
         await self._client.request(
-            "rules.delete", path_params={"id": pass_id}, grant=grant, deadline_s=30.0
+            "rules.delete",
+            path_params={"id": pass_id},
+            grant=grant,
+            deadline_s=WRITE_DEADLINE_SECONDS,
         )
 
     async def create_job(self, body: dict[str, Any], grant: WriteGrant) -> None:
-        await self._client.request("jobs.new", json_body=body, grant=grant, deadline_s=30.0)
+        await self._client.request(
+            "jobs.new", json_body=body, grant=grant, deadline_s=WRITE_DEADLINE_SECONDS
+        )
 
     async def delete_job(self, job_id: str, grant: WriteGrant) -> None:
         await self._client.request(
-            "jobs.delete", path_params={"id": job_id}, grant=grant, deadline_s=30.0
+            "jobs.delete",
+            path_params={"id": job_id},
+            grant=grant,
+            deadline_s=WRITE_DEADLINE_SECONDS,
         )
 
     async def list_private_jobs(self) -> list[dict[str, Any]]:
@@ -432,7 +442,10 @@ class PrivateApi:
 
     async def delete_file(self, file_id: str, grant: WriteGrant) -> None:
         await self._client.request(
-            "files.delete", path_params={"id": file_id}, grant=grant, deadline_s=30.0
+            "files.delete",
+            path_params={"id": file_id},
+            grant=grant,
+            deadline_s=WRITE_DEADLINE_SECONDS,
         )
 
     async def build_string(self) -> str | None:

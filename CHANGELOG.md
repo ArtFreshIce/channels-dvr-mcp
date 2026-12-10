@@ -11,9 +11,20 @@ parameters, or changed destructive semantics require a major release after 1.0.
 
 ## [Unreleased]
 
+### Changed
+
+- An unknown write no longer blocks later changes until a terminal `resolve`. The next read or
+  change re-checks the DVR, marks the earlier write succeeded or failed, and continues.
+- Writes wait up to 60 seconds for Channels to reply. Reads stay at 15 seconds. A pass update
+  can reschedule jobs before the HTTP response is sent.
+
 ### Added
 
+- `channels_setup`: the model welcomes the user and runs the guide/pass check in chat. No terminal
+  command and no disposable pass. Write tools still ask how many episodes to keep when the DVR's
+  default retention was not observed.
 - Client setup guide (`docs/clients.md`) for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI.
+- A copy-paste prompt in the README. An agent installs the server, writes a private config, and registers the local app. Recording changes are confirmed in chat.
 - `require_cli_approval` (default `true`). Set `false` with `transport=stdio` to allow execute
   after chat confirmation without a Terminal `approve` step (trusted local operator only).
 - Image-on-update helper: `update_pass` with only `patch.image_url` returns
