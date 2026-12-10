@@ -146,8 +146,18 @@ class FakeDvr:
     """In-memory DVR with a request log and failure-injection flags."""
 
     now: float = field(default_factory=time.time)
-    extra_rule_fields: dict[str, Any] = field(default_factory=lambda: {"KeepNumber": 5})
+    extra_rule_fields: dict[str, Any] = field(
+        default_factory=lambda: {
+            "KeepNum": 5,
+            "KeepOnly": "",
+            "Limit": 0,
+            "Rerecord": False,
+            "Priority": 0,
+            "Duplicates": False,
+        }
+    )
     rules: list[dict[str, Any]] = field(default_factory=list)
+    job_items: list[dict[str, Any]] | None = None
     requests: list[tuple[str, str, dict[str, str], Any]] = field(default_factory=list)
     episodes: list[dict[str, Any]] = field(default_factory=default_episodes)
     movies: list[dict[str, Any]] = field(default_factory=default_movies)
@@ -166,6 +176,8 @@ class FakeDvr:
     app: Starlette = field(init=False)
 
     def __post_init__(self) -> None:
+        if self.job_items is None:
+            self.job_items = self._default_jobs()
         self.app = Starlette(
             routes=[
                 Route("/api/v1/shows", self.shows),
@@ -180,6 +192,11 @@ class FakeDvr:
                 Route("/dvr/rules", self.list_rules),
                 Route("/dvr/rules/test", self.rules_test, methods=["POST"]),
                 Route("/dvr/rules/new", self.rules_new, methods=["POST"]),
+                Route("/dvr/rules/{id}", self.rule_by_id, methods=["GET", "PUT", "DELETE"]),
+                Route("/dvr/jobs", self.private_jobs),
+                Route("/dvr/jobs/new", self.jobs_new, methods=["POST"]),
+                Route("/dvr/jobs/{id}", self.job_delete, methods=["DELETE"]),
+                Route("/dvr/files/{id}", self.file_by_id, methods=["GET", "DELETE"]),
                 Route("/dvr/programs", self.programs),
                 Route("/devices/ANY/guide", self.guide),
                 Route("/status", self.status),
@@ -254,7 +271,7 @@ class FakeDvr:
         found = next((m for m in self.movies if m["id"] == request.path_params["id"]), None)
         return JSONResponse(found) if found else Response(status_code=404)
 
-    def _jobs(self) -> list[dict[str, Any]]:
+    def _default_jobs(self) -> list[dict[str, Any]]:
         base = int(self.now // 1800 * 1800) + 3600
         return [
             {
@@ -302,6 +319,10 @@ class FakeDvr:
             },
         ]
 
+    def _jobs(self) -> list[dict[str, Any]]:
+        assert self.job_items is not None
+        return self.job_items
+
     async def jobs(self, request: Request) -> Response:
         return self._gate(request, "jobs") or JSONResponse(self._jobs())
 
@@ -310,6 +331,63 @@ class FakeDvr:
             return g
         found = next((j for j in self._jobs() if j["id"] == request.path_params["id"]), None)
         return JSONResponse(found) if found else Response(status_code=404)
+
+    async def private_jobs(self, request: Request) -> Response:
+        return self._gate(request, "jobs_private") or JSONResponse(self._jobs())
+
+    async def jobs_new(self, request: Request) -> Response:
+        body = await _json_body(request)
+        self._log(request, body)
+        if not isinstance(body, dict):
+            return Response(status_code=400)
+        airing = body.get("Airing") if isinstance(body.get("Airing"), dict) else {}
+        start = int(body.get("Time") or 0)
+        duration = int(body.get("Duration") or 1800)
+        job = {
+            "id": f"{start}-{self.next_id}",
+            "name": body.get("Name") or airing.get("Title") or "Scheduled",
+            "start_time": start,
+            "end_time": start + duration,
+            "duration": duration,
+            "channels": list(body.get("Channels") or []),
+            "channel": (body.get("Channels") or [None])[0],
+            "skipped": False,
+            "failed": False,
+            "updated_at": int(self.now * 1000),
+            "item": {
+                "program_id": airing.get("ProgramID"),
+                "title": airing.get("Title") or body.get("Name"),
+                "episode_title": airing.get("EpisodeTitle"),
+            },
+        }
+        self.next_id += 1
+        self._jobs().append(job)
+        return Response(status_code=200)
+
+    async def job_delete(self, request: Request) -> Response:
+        self._log(request)
+        job_id = request.path_params["id"]
+        jobs = self._jobs()
+        before = len(jobs)
+        jobs[:] = [j for j in jobs if j["id"] != job_id]
+        return Response(status_code=200 if len(jobs) < before else 404)
+
+    async def file_by_id(self, request: Request) -> Response:
+        file_id = request.path_params["id"]
+        if request.method == "GET":
+            if g := self._gate(request, "files.get"):
+                return g
+            found = next((e for e in self.episodes if e["id"] == file_id), None)
+            if found is None:
+                found = next((m for m in self.movies if m["id"] == file_id), None)
+            return JSONResponse(found) if found else Response(status_code=404)
+        self._log(request)
+        before_e, before_m = len(self.episodes), len(self.movies)
+        self.episodes = [e for e in self.episodes if e["id"] != file_id]
+        self.movies = [m for m in self.movies if m["id"] != file_id]
+        if len(self.episodes) < before_e or len(self.movies) < before_m:
+            return Response(status_code=200)
+        return Response(status_code=404)
 
     # -- private (community-evidenced) ---------------------------------------------------
 
@@ -388,13 +466,36 @@ class FakeDvr:
         if self.mutate_on_test:  # simulate a DVR whose "test" endpoint is NOT side-effect free
             self.rules.append({"ID": f"rule-{self.next_id}", "Name": "leaked", "EQ": {}})
             self.next_id += 1
-        series = (body or {}).get("EQ", {}).get("SeriesID")
+        eq = (body or {}).get("EQ") or {}
+        inn = (body or {}).get("IN") or {}
+        series = eq.get("SeriesID")
+        cast_eq = eq.get("Cast")
+        summary_in = inn.get("Summary")
+        title_in = inn.get("Title")
         start = int(self.now // SLOT_SECONDS * SLOT_SECONDS)
         airings = []
         for chunk in self._guide_airings(start, 3 * 86400):
             for airing in chunk["Airings"]:
-                if airing["SeriesID"] == series:
-                    airings.append(airing)
+                if series is not None and airing["SeriesID"] != series:
+                    continue
+                if cast_eq is not None:
+                    cast = airing.get("Cast") or []
+                    if isinstance(cast, list):
+                        if cast_eq not in cast:
+                            continue
+                    elif cast_eq not in str(cast):
+                        continue
+                if summary_in is not None:
+                    summary = str(airing.get("Summary") or "")
+                    if str(summary_in).lower() not in summary.lower():
+                        continue
+                if title_in is not None:
+                    title = str(airing.get("Title") or "")
+                    if str(title_in).lower() not in title.lower():
+                        continue
+                if series is None and cast_eq is None and summary_in is None and title_in is None:
+                    continue
+                airings.append(airing)
         return JSONResponse(airings)
 
     async def rules_new(self, request: Request) -> Response:
@@ -411,12 +512,49 @@ class FakeDvr:
                 "EQ": body.get("EQ", {}),
                 "PaddingStart": body.get("PaddingStart", 0),
                 "PaddingEnd": body.get("PaddingEnd", 0),
-                "Paused": False,
+                "Paused": body.get("Paused", False),
                 **self.extra_rule_fields,
             }
+            for key in (
+                "IN",
+                "NE",
+                "NI",
+                "GT",
+                "LT",
+                "KeepNum",
+                "KeepOnly",
+                "Limit",
+                "Rerecord",
+                "Priority",
+                "Duplicates",
+                "Image",
+            ):
+                if key in body:
+                    rule[key] = body[key]
             self.next_id += 1
             self.rules.append(rule)
         return Response(status_code=200)
+
+    async def rule_by_id(self, request: Request) -> Response:
+        rule_id = request.path_params["id"]
+        if request.method == "GET":
+            if g := self._gate(request, "rules.get"):
+                return g
+            found = next((r for r in self.rules if str(r.get("ID")) == rule_id), None)
+            return JSONResponse(found) if found else Response(status_code=404)
+        if request.method == "PUT":
+            body = await _json_body(request)
+            self._log(request, body)
+            for i, rule in enumerate(self.rules):
+                if str(rule.get("ID")) == rule_id and isinstance(body, dict):
+                    updated = {**rule, **body, "ID": rule_id, "UpdatedAt": int(self.now * 1000)}
+                    self.rules[i] = updated
+                    return Response(status_code=200)
+            return Response(status_code=404)
+        self._log(request)
+        before = len(self.rules)
+        self.rules = [r for r in self.rules if str(r.get("ID")) != rule_id]
+        return Response(status_code=200 if len(self.rules) < before else 404)
 
 
 async def _json_body(request: Request) -> Any:

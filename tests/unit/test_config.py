@@ -102,6 +102,20 @@ def test_settings_are_frozen() -> None:
     ("kwargs", "fragment"),
     [
         ({"enable_destructive": True}, "requires enable_writes"),
+        ({"require_cli_approval": False}, "requires enable_writes"),
+        (
+            {
+                "enable_writes": True,
+                "private_api_profile": PROFILE,
+                "state_dir": "/tmp/x",
+                "require_cli_approval": False,
+                "transport": "http",
+                "oidc_issuer": "https://idp.example",
+                "oidc_audience": "aud",
+                "public_url": "https://mcp.example/mcp",
+            },
+            "transport=stdio",
+        ),
         ({"enable_writes": True}, "private_api_profile"),
         ({"enable_writes": True, "private_api_profile": PROFILE}, "state_dir"),
         ({"private_api_profile": "unknown-profile"}, "registered profile"),

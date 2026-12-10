@@ -99,9 +99,17 @@ async def read_tools(app_factory: Callable[..., App]) -> AsyncIterator[Tools]:
 def write_settings(state_dir: Path, **extra: Any) -> Settings:
     return make_settings(
         enable_writes=True,
+        enable_destructive=True,
         private_api_profile=PROFILE,
         state_dir=state_dir,
-        allowed_actions=["create_pass"],
+        allowed_actions=[
+            "create_pass",
+            "update_pass",
+            "delete_pass",
+            "schedule_airing",
+            "cancel_job",
+            "trash_recording",
+        ],
         dvr_profile_build="2026.12.01.0000",
         **extra,
     )

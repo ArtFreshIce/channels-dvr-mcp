@@ -23,13 +23,19 @@ def register_write_tools(mcp: FastMCP, app: App) -> None:
         name="channels_prepare_change",
         description=(
             "Prepare (never execute) a change as an immutable plan. action is one of create_pass, "
-            "update_pass, delete_pass, schedule_airing, cancel_job, trash_recording; only "
-            "create_pass is currently implemented. Returns the exact diff, duplicate findings, "
-            "a preview of what the pass would match (preview.mode shows whether it came from the "
-            "DVR or is only a local estimate), retention implications, risk, expiry and blockers. "
-            "Nothing on the DVR changes. A human operator must approve the plan with the local "
-            "CLI command in approval_command; you cannot approve it and must not ask the user to "
-            "paste approval tokens. Plans expire in five minutes."
+            "update_pass, delete_pass, schedule_airing, cancel_job, or trash_recording. "
+            "create_pass accepts a series_id and/or advanced match operators (eq/in/ne/ni/gt/lt) "
+            "plus optional retention (keep_num, keep_only, limit, rerecord), image_url, and "
+            "settings (padding, paused, priority, duplicates). update_pass needs pass_id, "
+            "expected_revision and a patch; delete_pass/cancel_job/trash_recording need ids plus "
+            "expected_revision; schedule_airing needs airing_ref from the guide. Returns the exact "
+            "diff, duplicate findings when relevant, a preview (preview.mode shows whether it came "
+            "from the DVR or is only a local estimate), retention implications, risk, expiry and "
+            "blockers. Nothing on the DVR changes. If approval_required is true, a human must "
+            "approve via the local CLI (approval_command); never ask the user to paste approval "
+            "tokens. If approval_required is false (trusted stdio), show the plan details and wait "
+            "for the operator's chat confirmation before channels_execute_change. Plans expire in "
+            "five minutes."
         ),
         annotations={
             "readOnlyHint": False,
@@ -58,13 +64,14 @@ def register_write_tools(mcp: FastMCP, app: App) -> None:
     @mcp.tool(
         name="channels_execute_change",
         description=(
-            "Execute a previously prepared plan that the operator has approved out-of-band. "
-            "Takes only plan_id and a fresh idempotency_key (UUID); the payload cannot be changed "
-            "and there is no confirm flag. Writes run only if the deployment enables them, the "
-            "action is allowlisted, the capability is verified and the approval matches. The "
-            "result status is succeeded, failed, pending or unknown; on 'unknown' never "
-            "resubmit - call channels_get_operation. Success is proven by re-reading the DVR, "
-            "not by an HTTP 2xx."
+            "Execute a previously prepared plan. Takes only plan_id and a fresh idempotency_key "
+            "(UUID); the payload cannot be changed and there is no confirm flag. When "
+            "require_cli_approval is enabled, the plan must already be CLI-approved. When it is "
+            "disabled (trusted stdio), a prepared executable plan may be executed after the "
+            "operator confirmed the details in chat. Writes still require enable_writes, "
+            "allowlist, and verification. Status is succeeded, failed, pending or unknown; on "
+            "'unknown' never resubmit - call channels_get_operation. Success is proven by "
+            "re-reading the DVR, not by an HTTP 2xx."
         ),
         annotations={
             "readOnlyHint": False,

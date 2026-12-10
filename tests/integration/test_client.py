@@ -141,7 +141,7 @@ async def test_redirects_are_refused_not_followed(env: Env) -> None:
 async def test_unknown_route_and_method_confusion_are_impossible(env: Env) -> None:
     client = make_client(env)
     await client.start()
-    for key in ("jobs.delete", "does.not.exist", "GET /api/v1/jobs", "../../etc/passwd"):
+    for key in ("tuner.delete", "does.not.exist", "GET /api/v1/jobs", "../../etc/passwd"):
         with pytest.raises(ChannelsError) as exc:
             await client.request(key)
         assert exc.value.code is ErrorCode.INTERNAL_ERROR

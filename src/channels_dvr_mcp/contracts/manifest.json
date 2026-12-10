@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "adapter_version": "0.1.0",
+  "adapter_version": "0.3.0",
   "evidence_levels": {
     "D": "documented by the vendor; not runtime-verified",
     "C": "community evidenced; unstable contract",
@@ -9,26 +9,26 @@
   },
   "profiles": {
     "community-2026-12": {
-      "description": "Community-evidenced private endpoints (passes, guide, rule test, create pass).",
+      "description": "Community-evidenced private endpoints (passes, guide, rule test, create/update/delete pass, schedule/cancel job, trash file).",
       "evidence": "C",
       "capabilities": [
         "passes_read",
         "guide",
         "duplicate_history",
         "preview",
-        "create_pass"
+        "pass_matches",
+        "create_pass",
+        "update_pass",
+        "delete_pass",
+        "schedule_airing",
+        "cancel_job",
+        "trash_recording"
       ],
       "verified_builds": [],
       "verification": "Project verification is empty. Operators attest to their own DVR with `channels-dvr-mcp verify` (docs/security.md)."
     }
   },
-  "unregistered_actions": {
-    "update_pass": "H: method, path, body and side effects not established",
-    "delete_pass": "H: method, path, body and side effects not established",
-    "schedule_airing": "H: no schedule-one-airing endpoint evidenced",
-    "cancel_job": "H: no job cancel endpoint evidenced",
-    "trash_recording": "C-partial: DELETE /dvr/files/{id} is reported, but trash vs permanent semantics are unverified; deliberately unregistered"
-  },
+  "unregistered_actions": {},
   "operations": [
     {
       "id": "shows.list",
@@ -48,7 +48,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -76,7 +76,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -112,7 +112,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -148,7 +148,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -176,7 +176,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -212,7 +212,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -240,7 +240,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -269,7 +269,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -297,7 +297,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -326,7 +326,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -354,7 +354,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -366,7 +366,7 @@
         "http_429_503",
         "http_404"
       ],
-      "notes": "registered, not used by v0.1 tools"
+      "notes": "used for update_pass prepare/postcondition"
     },
     {
       "id": "programs.list",
@@ -383,7 +383,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -415,7 +415,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -442,7 +442,7 @@
       "tested_build": null,
       "capture_date": null,
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.2.0",
       "failure_cases": [
         "http_404",
         "non_json"
@@ -461,18 +461,40 @@
       "body_schema": {
         "Name": "string",
         "EQ": {
-          "SeriesID": "string",
-          "Tags": "string (optional)"
+          "SeriesID": "string (optional)",
+          "Tags": "string (optional)",
+          "Cast": "string (optional, C)",
+          "Channel": "string (optional, C)"
         },
+        "IN": {
+          "Title": "string|string[] (optional, C)",
+          "Summary": "string|string[] (optional, V on 2026.12.10.1340)",
+          "Genres": "string|string[] (optional, C)",
+          "Time": "string|string[] (optional, V on 2026.12.10.1340)",
+          "Cast": "string|string[] (optional)",
+          "Channel": "string|string[] (optional)"
+        },
+        "NE": "same fields as EQ (optional)",
+        "NI": "same fields as IN (optional)",
+        "GT": "comparable fields (optional, C)",
+        "LT": "comparable fields (optional, C)",
         "PaddingStart": "int seconds",
-        "PaddingEnd": "int seconds"
+        "PaddingEnd": "int seconds",
+        "Paused": "bool (optional)",
+        "KeepNum": "int (optional, V)",
+        "KeepOnly": "string last|unwatched|empty (optional, V)",
+        "Limit": "int (optional, V)",
+        "Rerecord": "bool (optional, V)",
+        "Priority": "int (optional)",
+        "Duplicates": "bool (optional)",
+        "Image": "http(s) URL (optional, C)"
       },
       "response_schema": "array<GuideAiringWire>",
       "side_effect": "preview_unverified",
-      "tested_build": null,
-      "capture_date": null,
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.3.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -483,13 +505,14 @@
         "oversized_body",
         "http_429_503"
       ],
-      "notes": "disabled until the local non-mutation check passes (docs/security.md)"
+      "notes": "disabled until the local non-mutation check passes (docs/security.md); advanced operators share the create body shape"
     },
     {
       "id": "rules.new",
       "evidence": "C",
       "source_urls": [
-        "https://community.getchannels.com/t/remote-series-pass-modification/26393"
+        "https://community.getchannels.com/t/remote-series-pass-modification/26393",
+        "https://community.getchannels.com/t/feature-request-dvr-passes-from-external-watchlists/37436"
       ],
       "method": "POST",
       "path": "/dvr/rules/new",
@@ -497,18 +520,40 @@
       "body_schema": {
         "Name": "string",
         "EQ": {
-          "SeriesID": "string",
-          "Tags": "string (optional)"
+          "SeriesID": "string (optional)",
+          "Tags": "string (optional)",
+          "Cast": "string (optional, C)",
+          "Channel": "string (optional, C)"
         },
+        "IN": {
+          "Title": "string|string[] (optional, C)",
+          "Summary": "string|string[] (optional, V on 2026.12.10.1340)",
+          "Genres": "string|string[] (optional, C)",
+          "Time": "string|string[] (optional, V on 2026.12.10.1340)",
+          "Cast": "string|string[] (optional)",
+          "Channel": "string|string[] (optional)"
+        },
+        "NE": "same fields as EQ (optional)",
+        "NI": "same fields as IN (optional)",
+        "GT": "comparable fields (optional, C)",
+        "LT": "comparable fields (optional, C)",
         "PaddingStart": "int seconds",
-        "PaddingEnd": "int seconds"
+        "PaddingEnd": "int seconds",
+        "Paused": "bool (optional)",
+        "KeepNum": "int (optional, V)",
+        "KeepOnly": "string last|unwatched|empty (optional, V)",
+        "Limit": "int (optional, V)",
+        "Rerecord": "bool (optional, V)",
+        "Priority": "int (optional)",
+        "Duplicates": "bool (optional)",
+        "Image": "http(s) URL (optional, C)"
       },
       "response_schema": "opaque; success is proven by re-reading /dvr/rules",
       "side_effect": "write",
-      "tested_build": null,
-      "capture_date": null,
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
       "fixture_hash": null,
-      "adapter_version": "0.1.0",
+      "adapter_version": "0.3.0",
       "failure_cases": [
         "empty_list",
         "missing_fields",
@@ -521,6 +566,148 @@
         "timeout_after_dispatch"
       ],
       "notes": "never retried; outcome verified by re-listing passes"
+    },
+    {
+      "id": "rules.update",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "PUT",
+      "path": "/dvr/rules/{id}",
+      "query_schema": {},
+      "body_schema": "same shape as rules.new plus ID",
+      "response_schema": "opaque; success proven by re-read",
+      "side_effect": "write",
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_404", "http_429_503", "timeout_after_dispatch"],
+      "notes": "never retried"
+    },
+    {
+      "id": "rules.delete",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "DELETE",
+      "path": "/dvr/rules/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "opaque; success proven by pass absence on re-list",
+      "side_effect": "write",
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_404", "http_429_503", "timeout_after_dispatch"],
+      "notes": "destructive; may cancel future jobs; existing recordings are kept"
+    },
+    {
+      "id": "jobs.private_list",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "GET",
+      "path": "/dvr/jobs",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "array<object>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["malformed_json", "oversized_body"],
+      "notes": "optional private jobs listing"
+    },
+    {
+      "id": "jobs.new",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "POST",
+      "path": "/dvr/jobs/new",
+      "query_schema": {},
+      "body_schema": {
+        "Name": "string",
+        "Time": "epoch seconds",
+        "Duration": "int seconds",
+        "Channels": "string[]",
+        "Airing": "object with Channel/Time/Duration/Title/ProgramID/SeriesID"
+      },
+      "response_schema": "opaque; success proven by jobs re-list",
+      "side_effect": "write",
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_429_503", "timeout_after_dispatch", "missing_airing"],
+      "notes": "one-shot schedule; never retried"
+    },
+    {
+      "id": "jobs.delete",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "DELETE",
+      "path": "/dvr/jobs/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "opaque; success proven by job absence or skipped",
+      "side_effect": "write",
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_404", "http_429_503", "timeout_after_dispatch"],
+      "notes": "destructive cancel"
+    },
+    {
+      "id": "files.list",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "GET",
+      "path": "/dvr/files",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "array<object>",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["malformed_json", "oversized_body"],
+      "notes": "listed for allowlist parity; library reads use public /api/v1 endpoints"
+    },
+    {
+      "id": "files.get",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "GET",
+      "path": "/dvr/files/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "object",
+      "side_effect": "read",
+      "tested_build": null,
+      "capture_date": null,
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_404", "malformed_json"],
+      "notes": null
+    },
+    {
+      "id": "files.delete",
+      "evidence": "C",
+      "source_urls": [],
+      "method": "DELETE",
+      "path": "/dvr/files/{id}",
+      "query_schema": {},
+      "body_schema": null,
+      "response_schema": "opaque; moves recording to Channels Trash",
+      "side_effect": "write",
+      "tested_build": "2026.12.10.1340",
+      "capture_date": "2026-12-10",
+      "fixture_hash": null,
+      "adapter_version": "0.3.0",
+      "failure_cases": ["http_404", "http_429_503", "timeout_after_dispatch", "locked"],
+      "notes": "trash semantics (not permanent purge); refuse locked or unknown-lock recordings"
     }
   ]
 }

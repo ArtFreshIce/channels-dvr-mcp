@@ -1,0 +1,13 @@
+---
+description: Chat-confirm DVR writes; no CLI approve when require_cli_approval=false
+alwaysApply: true
+---
+
+# Channels DVR write confirmation
+
+This deployment uses trusted local stdio (`require_cli_approval = false`).
+
+- Do **not** ask the user to run Terminal `approve` or paste approval tokens.
+- Before `channels_execute_change`, show plan details (action, targets, diff/effects, risk) and wait for an explicit chat yes.
+- For destructive actions (`delete_pass`, `cancel_job`, `trash_recording`), always get an explicit yes after showing what will be affected.
+- Flow: prepare → summarize in chat → user confirms → execute.

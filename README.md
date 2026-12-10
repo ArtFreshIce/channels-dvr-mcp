@@ -1,6 +1,6 @@
 # channels-dvr-mcp
 
-Independent, **read-only by default** [Model Context Protocol](https://modelcontextprotocol.io/) server for [Channels DVR](https://getchannels.com/). Search recordings and the guide, inspect jobs and series passes, and preview/create series passes only after explicit operator approval.
+Independent, **read-only by default** [Model Context Protocol](https://modelcontextprotocol.io/) server for [Channels DVR](https://getchannels.com/). Search recordings and the guide, inspect jobs and series passes, and plan writes (create/update/delete pass, schedule, cancel, trash) only after explicit operator approval.
 
 This project is **unofficial** and not affiliated with, endorsed by, or supported by Channels, Fancy Bits LLC, Plex, or Synology.
 
@@ -10,8 +10,8 @@ This project is **unofficial** and not affiliated with, endorsed by, or supporte
 | --- | --- |
 | List/search shows, recordings, jobs | Available (documented Channels API) |
 | List passes, search guide, duplicate checks | Available (community-evidenced; enable private profile) |
-| Preview + create series pass | Available only after local `verify` + write flags + CLI approval |
-| Update/delete pass, schedule one airing, cancel job, trash | **Not registered** until verified |
+| Preview + create/update/delete pass, schedule, cancel, trash | Available only after local `verify --exercise-create` + write flags + CLI approval |
+| List guide matches for an existing pass | Available after local `verify` (preview) |
 | Authenticated Streamable HTTP for NAS | Available |
 | Project-verified live DVR builds | None yet — operators attest locally |
 
@@ -58,7 +58,8 @@ Against a real DVR, set `dvr_url` and (unless every resolved address is loopback
 ## Safety defaults
 
 - Read-only unless `enable_writes` is explicitly true.
-- Destructive actions require a separate flag, scope, and approval ceremony — and remain unregistered in 0.1.0.
+- Destructive actions require a separate flag and scope. Default deployments still use CLI
+  `approve`; trusted local stdio may set `require_cli_approval = false` and confirm in chat.
 - Models **cannot** approve plans. An operator runs `channels-dvr-mcp approve <plan_id>` on a TTY.
 - Free-text titles/summaries/cast from the DVR are treated as untrusted data.
 - Filesystem paths, image URLs, and media URLs from the DVR are never returned to MCP clients.

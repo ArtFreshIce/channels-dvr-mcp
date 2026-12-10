@@ -41,6 +41,7 @@ class Recording(_Out):
     corrupted: bool | None = None
     recorded_at: str | None = None
     updated_at: str | None = None
+    revision_hash: str | None = None
 
 
 class RecordingDetail(Recording):
@@ -66,6 +67,7 @@ class Job(_Out):
     failed: bool | None = None
     error_summary: str | None = None
     program_id: str | None = None
+    revision_hash: str | None = None
 
 
 class Airing(_Out):
@@ -87,6 +89,14 @@ class Airing(_Out):
 class PassCriteria(_Out):
     series_id: str | None = None
     tags: list[str] = Field(default_factory=list)
+    eq: dict[str, str | list[str]] = Field(default_factory=dict)
+    in_: dict[str, str | list[str]] = Field(default_factory=dict, alias="in")
+    ne: dict[str, str | list[str]] = Field(default_factory=dict)
+    ni: dict[str, str | list[str]] = Field(default_factory=dict)
+    gt: dict[str, str | list[str]] = Field(default_factory=dict)
+    lt: dict[str, str | list[str]] = Field(default_factory=dict)
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
 
 class Pass(_Out):
@@ -96,6 +106,12 @@ class Pass(_Out):
     paused: bool | None = None
     padding_start_seconds: int | None = None
     padding_end_seconds: int | None = None
+    keep_num: int | None = None
+    keep_only: str | None = None
+    limit: int | None = None
+    rerecord: bool | None = None
+    priority: int | None = None
+    duplicates: bool | None = None
     has_unsupported_fields: bool
     revision_hash: str
     criteria_fingerprint: str | None = None

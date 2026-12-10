@@ -31,6 +31,7 @@ Errors use MCP `isError` with a structured `error` object (`code`, `message`, `r
 | `channels_get_recording` | `channels:read` | `kind` + `id`; bounded details |
 | `channels_list_jobs` | `channels:read` | Optional time window (≤31d), `failed` |
 | `channels_list_passes` | `channels:read` | Requires private profile |
+| `channels_list_pass_matches` | `channels:read` | Requires private profile + verified preview |
 | `channels_search_guide` | `channels:read` | Required query + window (≤7d) |
 | `channels_check_duplicates` | `channels:read` | Needs `program_id` or `title` |
 | `channels_get_operation` | `channels:read` | Principal-bound |
@@ -47,14 +48,14 @@ Common paging inputs: `limit` (1–100, default 25), opaque `cursor`.
 
 ### `channels_prepare_change` actions
 
-| Action | Enabled in 0.1.0 when verified | Destructive |
+| Action | Enabled in 0.3.0 when verified | Destructive |
 | --- | --- | --- |
-| `create_pass` | Yes (local verification) | No |
-| `update_pass` | No | No |
-| `delete_pass` | No | Yes |
-| `schedule_airing` | No | No |
-| `cancel_job` | No | Yes |
-| `trash_recording` | No | Yes |
+| `create_pass` | Yes (local verification); series or advanced `match` (`eq`/`in`/`ne`/`ni`/`gt`/`lt`) + optional retention/`image_url` | No |
+| `update_pass` | Yes; `pass_id` + `expected_revision` + `patch` | No |
+| `delete_pass` | Yes; `pass_id` + `expected_revision` | Yes |
+| `schedule_airing` | Yes; `airing_ref` from guide search | No |
+| `cancel_job` | Yes; `job_id` + `expected_revision` | Yes |
+| `trash_recording` | Yes; `kind` + `recording_id` + `expected_revision` (unlocked episodes only) | Yes |
 
 ### `channels_execute_change`
 

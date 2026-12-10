@@ -23,9 +23,9 @@ Evidence levels (from `DESIGN.md` §3):
 
 Referenced community threads are listed per-operation in the manifest (`source_urls`). Treat shapes as unstable until verified on your build.
 
-## Deliberately unregistered (H / unverified)
+## Write actions (C, locally verified)
 
-`update_pass`, `delete_pass`, `schedule_airing`, `cancel_job`, `trash_recording` — see manifest `unregistered_actions`.
+`create_pass`, `update_pass`, `delete_pass`, `schedule_airing`, `cancel_job`, and `trash_recording` are implemented against community-evidenced private routes. Operators unlock them with `channels-dvr-mcp verify --exercise-create` on a designated test DVR. Manifest `unregistered_actions` is empty in 0.3.0.
 
 ## Redaction rules for contributors
 

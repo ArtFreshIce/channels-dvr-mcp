@@ -19,11 +19,42 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..errors import ChannelsError, ErrorCode
+from ..models.tools import (
+    EQ_MATCH_FIELDS,
+    GT_LT_MATCH_FIELDS,
+    IN_MATCH_FIELDS,
+    MAX_MATCH_LIST_ITEMS,
+    MAX_MATCH_VALUE_CHARS,
+)
 from ..models.wire import GuideAiringWire, GuideChannelWire, GuideGroupWire, parse_guide_airing
 from .client import DvrClient, WriteGrant
 
-SUPPORTED_PASS_KEYS = frozenset({"ID", "id", "Name", "EQ", "Paused", "PaddingStart", "PaddingEnd"})
-SUPPORTED_EQ_KEYS = frozenset({"SeriesID", "Tags"})
+# Writable / interpreted pass keys. Read-only server fields are ignored, not "unsupported".
+SUPPORTED_PASS_KEYS = frozenset(
+    {
+        "ID",
+        "id",
+        "Name",
+        "EQ",
+        "IN",
+        "NE",
+        "NI",
+        "GT",
+        "LT",
+        "Paused",
+        "PaddingStart",
+        "PaddingEnd",
+        "KeepNum",
+        "KeepOnly",
+        "Limit",
+        "Rerecord",
+        "Priority",
+        "Duplicates",
+        "Image",
+    }
+)
+KNOWN_IGNORED_PASS_KEYS = frozenset({"NumJobs", "UpdatedAt"})
+MATCH_OPERATORS = ("EQ", "IN", "NE", "NI", "GT", "LT")
 MAX_OBSERVED_VALUE_CHARS = 200
 # Only retention-like keys may be surfaced in MCP plan retention (never raw paths/URLs).
 _RETENTION_KEY = re.compile(r"^(Keep|Retention|Rerecord|Delete|Limit|Max|Min)", re.IGNORECASE)
@@ -33,10 +64,90 @@ def _canon(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
 
 
+def _normalize_match_value(value: Any) -> str | list[str] | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        text = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+        return text if 1 <= len(text) <= MAX_MATCH_VALUE_CHARS else None
+    if isinstance(value, str):
+        if not 1 <= len(value) <= MAX_MATCH_VALUE_CHARS:
+            return None
+        return value
+    if isinstance(value, list):
+        if not 1 <= len(value) <= MAX_MATCH_LIST_ITEMS:
+            return None
+        items: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or not 1 <= len(item) <= MAX_MATCH_VALUE_CHARS:
+                return None
+            items.append(item)
+        return items
+    return None
+
+
+def _normalize_op_map(raw: Any, *, allowed: frozenset[str]) -> tuple[dict[str, str | list[str]], set[str]]:
+    """Return (normalized map, unsupported field markers)."""
+    unsupported: set[str] = set()
+    if raw is None:
+        return {}, unsupported
+    if not isinstance(raw, dict):
+        return {}, {"<non-object>"}
+    out: dict[str, str | list[str]] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str):
+            unsupported.add("<bad-key>")
+            continue
+        if key not in allowed:
+            unsupported.add(key)
+            continue
+        normalized = _normalize_match_value(value)
+        if normalized is None:
+            unsupported.add(key)
+            continue
+        out[key] = normalized
+    return out, unsupported
+
+
+def criteria_fingerprint_ops(ops: Mapping[str, Mapping[str, Any]]) -> str:
+    """Canonical fingerprint of match operators; name and retention are excluded."""
+    blob: dict[str, Any] = {}
+    for op in MATCH_OPERATORS:
+        block = ops.get(op)
+        if not block:
+            continue
+        normalized: dict[str, Any] = {}
+        for key in sorted(block):
+            value = block[key]
+            if isinstance(value, list):
+                normalized[key] = list(value)
+            else:
+                normalized[key] = value
+        if normalized:
+            blob[op] = normalized
+    return hashlib.sha256(_canon(blob).encode()).hexdigest()[:32]
+
+
 def criteria_fingerprint(series_id: str | None, tags: list[str]) -> str:
-    """Canonical fingerprint of supported criteria; the display name is excluded."""
-    blob = _canon({"series_id": series_id, "tags": sorted(tags)})
-    return hashlib.sha256(blob.encode()).hexdigest()[:32]
+    """Canonical fingerprint for a series pass (SeriesID + optional Tags)."""
+    eq: dict[str, Any] = {}
+    if series_id:
+        eq["SeriesID"] = series_id
+    if len(tags) == 1:
+        eq["Tags"] = tags[0]
+    elif tags:
+        eq["Tags"] = sorted(tags)
+    return criteria_fingerprint_ops({"EQ": eq} if eq else {})
+
+
+def fingerprint_from_rule_body(body: Mapping[str, Any]) -> str:
+    """Fingerprint the match operators in a create/test body."""
+    ops: dict[str, dict[str, Any]] = {}
+    for op in MATCH_OPERATORS:
+        block = body.get(op)
+        if isinstance(block, dict) and block:
+            ops[op] = dict(block)
+    return criteria_fingerprint_ops(ops)
 
 
 @dataclass(frozen=True)
@@ -45,13 +156,33 @@ class RawPass:
     name: str | None
     series_id: str | None
     tags: list[str]
+    match: dict[str, dict[str, str | list[str]]]
     paused: bool | None
     padding_start: int | None
     padding_end: int | None
+    keep_num: int | None
+    keep_only: str | None
+    limit: int | None
+    rerecord: bool | None
+    priority: int | None
+    duplicates: bool | None
     has_unsupported_fields: bool
     revision_hash: str
     fingerprint: str | None
     unsupported_values: dict[str, Any] = field(default_factory=dict)
+
+    def retention_wire(self) -> dict[str, Any]:
+        """Retention-like fields for verification observation."""
+        out: dict[str, Any] = {}
+        if self.keep_num is not None:
+            out["KeepNum"] = self.keep_num
+        if self.keep_only is not None:
+            out["KeepOnly"] = self.keep_only
+        if self.limit is not None:
+            out["Limit"] = self.limit
+        if self.rerecord is not None:
+            out["Rerecord"] = self.rerecord
+        return out
 
 
 def _opt_int(value: Any) -> int | None:
@@ -61,6 +192,16 @@ def _opt_int(value: Any) -> int | None:
         return value
     if isinstance(value, float) and value.is_integer():
         return int(value)
+    return None
+
+
+def _opt_bool(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _opt_keep_only(value: Any) -> str | None:
+    if isinstance(value, str) and len(value) <= 64:
+        return value
     return None
 
 
@@ -74,26 +215,47 @@ def parse_pass(raw: Any) -> RawPass | None:
         if isinstance(candidate, str | int) and not isinstance(candidate, bool) and str(candidate):
             pass_id = str(candidate)
             break
-    eq = raw.get("EQ")
+
+    unsupported: set[str] = set()
+    for key in raw:
+        if key in SUPPORTED_PASS_KEYS or key in KNOWN_IGNORED_PASS_KEYS:
+            continue
+        unsupported.add(key)
+
+    match: dict[str, dict[str, str | list[str]]] = {}
+    for op in MATCH_OPERATORS:
+        raw_op = raw.get(op)
+        if raw_op is None:
+            continue
+        if not isinstance(raw_op, dict):
+            unsupported.add(op)
+            continue
+        if op in ("EQ", "NE"):
+            allowed = EQ_MATCH_FIELDS
+        elif op in ("GT", "LT"):
+            allowed = GT_LT_MATCH_FIELDS
+        else:
+            allowed = IN_MATCH_FIELDS
+        block, bad = _normalize_op_map(raw_op, allowed=allowed)
+        unsupported.update(f"{op}.{k}" for k in bad)
+        # Keep empty EQ {} (advanced passes often send it); skip other empty operators.
+        if block or op == "EQ":
+            match[op] = block
+
+    eq = match.get("EQ", {})
     series_id: str | None = None
     tags: list[str] = []
-    unsupported = {k for k in raw if k not in SUPPORTED_PASS_KEYS}
-    if isinstance(eq, dict):
-        sid = eq.get("SeriesID")
-        if isinstance(sid, str | int) and not isinstance(sid, bool):
-            series_id = str(sid)
-        elif sid is not None:
-            unsupported.add("EQ.SeriesID")
-        raw_tags = eq.get("Tags")
-        if isinstance(raw_tags, str):
-            tags = [raw_tags]
-        elif isinstance(raw_tags, list) and all(isinstance(t, str) for t in raw_tags):
-            tags = sorted(raw_tags)
-        elif raw_tags is not None:
-            unsupported.add("EQ.Tags")
-        unsupported.update(f"EQ.{k}" for k in eq if k not in SUPPORTED_EQ_KEYS)
-    elif eq is not None:
-        unsupported.add("EQ")
+    sid = eq.get("SeriesID")
+    if isinstance(sid, str):
+        series_id = sid
+    elif isinstance(sid, list) and len(sid) == 1:
+        series_id = sid[0]
+    raw_tags = eq.get("Tags")
+    if isinstance(raw_tags, str):
+        tags = [raw_tags]
+    elif isinstance(raw_tags, list):
+        tags = sorted(raw_tags)
+
     name = raw.get("Name")
     paused = raw.get("Paused")
     observed: dict[str, Any] = {}
@@ -101,17 +263,27 @@ def parse_pass(raw: Any) -> RawPass | None:
         value = raw[key]
         text = _canon(value)
         observed[key] = value if len(text) <= MAX_OBSERVED_VALUE_CHARS else "(too large)"
+
+    fingerprint = criteria_fingerprint_ops(match) if match else None
+
     return RawPass(
         id=pass_id,
         name=name if isinstance(name, str) else None,
         series_id=series_id,
         tags=tags,
+        match=match,
         paused=paused if isinstance(paused, bool) else None,
         padding_start=_opt_int(raw.get("PaddingStart")),
         padding_end=_opt_int(raw.get("PaddingEnd")),
+        keep_num=_opt_int(raw.get("KeepNum")),
+        keep_only=_opt_keep_only(raw.get("KeepOnly")),
+        limit=_opt_int(raw.get("Limit")),
+        rerecord=_opt_bool(raw.get("Rerecord")),
+        priority=_opt_int(raw.get("Priority")),
+        duplicates=_opt_bool(raw.get("Duplicates")),
         has_unsupported_fields=bool(unsupported),
         revision_hash=hashlib.sha256(_canon(raw).encode()).hexdigest()[:32],
-        fingerprint=criteria_fingerprint(series_id, tags) if series_id else None,
+        fingerprint=fingerprint,
         unsupported_values=observed,
     )
 
@@ -221,6 +393,45 @@ class PrivateApi:
     async def create_rule(self, body: dict[str, Any], grant: WriteGrant) -> None:
         """POST /dvr/rules/new, sent at most once. The reply body is never trusted."""
         await self._client.request("rules.new", json_body=body, grant=grant, deadline_s=30.0)
+
+    async def get_rule(self, pass_id: str) -> RawPass | None:
+        resp = await self._client.request("rules.get", path_params={"id": pass_id})
+        return parse_pass(resp.data)
+
+    async def update_rule(self, pass_id: str, body: dict[str, Any], grant: WriteGrant) -> None:
+        await self._client.request(
+            "rules.update",
+            path_params={"id": pass_id},
+            json_body=body,
+            grant=grant,
+            deadline_s=30.0,
+        )
+
+    async def delete_rule(self, pass_id: str, grant: WriteGrant) -> None:
+        await self._client.request(
+            "rules.delete", path_params={"id": pass_id}, grant=grant, deadline_s=30.0
+        )
+
+    async def create_job(self, body: dict[str, Any], grant: WriteGrant) -> None:
+        await self._client.request("jobs.new", json_body=body, grant=grant, deadline_s=30.0)
+
+    async def delete_job(self, job_id: str, grant: WriteGrant) -> None:
+        await self._client.request(
+            "jobs.delete", path_params={"id": job_id}, grant=grant, deadline_s=30.0
+        )
+
+    async def list_private_jobs(self) -> list[dict[str, Any]]:
+        resp = await self._client.request("jobs.private_list")
+        return resp.data if isinstance(resp.data, list) else []
+
+    async def get_file(self, file_id: str) -> dict[str, Any] | None:
+        resp = await self._client.request("files.get", path_params={"id": file_id})
+        return resp.data if isinstance(resp.data, dict) else None
+
+    async def delete_file(self, file_id: str, grant: WriteGrant) -> None:
+        await self._client.request(
+            "files.delete", path_params={"id": file_id}, grant=grant, deadline_s=30.0
+        )
 
     async def build_string(self) -> str | None:
         """Best-effort ``GET /status`` (evidence H). Any problem means 'build unknown'."""

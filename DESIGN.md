@@ -142,13 +142,21 @@ PassWire (C):
 
 Official job prose calls `name` an integer while its example is text. Its example mixes epoch-second start/end with millisecond `updated_at`, and nested job content need not have a recording ID. Never instantiate a required-ID recording model for an upcoming job's `item`. Store raw timestamps internally and normalize by a **field-specific unit map**, not a universal magnitude guess. The map is keyed by `(resource, field)` and each entry records its unit and evidence level; initial entries (all D-by-example): job `start_time`/`end_time` = seconds; job `updated_at` = milliseconds; show/episode/movie `created_at`/`updated_at`/`last_watched_at`/`last_recorded_at` = milliseconds; guide airing `Time` = seconds (C). Every converted value must also pass a plausibility window (2000-01-01 to 2100-01-01 UTC after conversion); a value outside the window yields null plus a `TIMESTAMP_OUT_OF_RANGE` warning, which catches a build that silently changes unit. Fields absent from the map yield null and an `UNKNOWN_TIME_UNIT` warning. IDs are opaque strings: show, guide SeriesID, program, rule, job, and file IDs are separate namespaces even when their text matches. A library show ID must not be silently used as a pass SeriesID.
 
-Known community creation body, illustrative rather than safe to execute on an arbitrary server:
+Known community / locally observed creation bodies (illustrative; still require operator verification on the target build):
 
 ```json
-{"Name":"Example Series","EQ":{"SeriesID":"123456","Tags":"New"},"PaddingStart":60,"PaddingEnd":120}
+{"Name":"Example Series","EQ":{"SeriesID":"123456","Tags":"New"},"PaddingStart":60,"PaddingEnd":120,"Paused":false}
 ```
 
-The community maintainer specifies padding in seconds. Retention/keep count, rerecord-deleted, priority and arbitrary advanced rules remain unsupported until verified. Do not invent their field names or trust undocumented defaults. The test endpoint's returned airings are matches, not proof that all will be scheduled or recorded.
+```json
+{"Name":"Tim McGraw","EQ":{"Cast":"Tim McGraw"},"KeepNum":3,"KeepOnly":"last","Limit":3,"PaddingStart":0,"PaddingEnd":0,"Paused":false}
+```
+
+```json
+{"Name":"Ken Burns Documentaries","EQ":{},"IN":{"Summary":"Ken Burns"},"KeepNum":3,"KeepOnly":"last","Limit":3}
+```
+
+The community maintainer specifies padding in seconds. Supported create fields are allowlisted (`EQ`/`IN`/`NE`/`NI` keys above, plus `KeepNum`/`KeepOnly`/`Limit`/`Rerecord`/`Priority`/`Duplicates`/`Paused`). Do not invent further field names. `Image`, `GT`, and `LT` are ignored on read and not sent on create. The test endpoint's returned airings are matches, not proof that all will be scheduled or recorded.
 
 ## 4. Architecture and repository
 
@@ -243,7 +251,7 @@ Use a single discriminated `channels_prepare_change` tool with `action` selectin
 
 | Action | Payload | Required enabled capability at execution |
 |---|---|---|
-| `create_pass` | `name:string[1..120], series_id:ID, new_only:bool=true, padding_start_seconds:int[0..3600]=0, padding_end_seconds:int[0..3600]=0` | Verified pass creation + preview + duplicate evidence |
+| `create_pass` | `name:string[1..120], series_id?:ID, new_only?:bool, match?:{eq?,in?,ne?,ni?}, padding_start_seconds:int[0..3600]=0, padding_end_seconds:int[0..3600]=0, paused:bool=false, keep_num?, keep_only?, limit?, rerecord?, priority?, duplicates?` (requires `series_id` or non-empty `match`) | Verified pass creation + preview + duplicate evidence |
 | `update_pass` | `pass_id:ID, expected_revision:string, patch:{name?,paused?,padding_start_seconds?,padding_end_seconds?}` | Verified update method and preservation of unsupported fields |
 | `delete_pass` | `pass_id:ID, expected_revision:string` | Verified deletion semantics; destructive |
 | `schedule_airing` | `airing_ref:ID` | Verified schedule endpoint and fresh airing identity |

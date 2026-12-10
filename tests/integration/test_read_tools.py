@@ -34,6 +34,7 @@ async def test_tool_list_is_read_only_by_default(read_tools: Tools) -> None:
         "channels_get_recording",
         "channels_list_jobs",
         "channels_list_passes",
+        "channels_list_pass_matches",
         "channels_search_guide",
         "channels_check_duplicates",
         "channels_get_operation",
@@ -153,11 +154,35 @@ async def test_passes_require_a_configured_profile(read_tools: Tools) -> None:
 
 async def test_list_passes(tools: Tools, fake) -> None:
     fake.rules.append(
-        {"ID": "r1", "Name": "Mystery", "EQ": {"SeriesID": "SR1001"}, "KeepNumber": 3}
+        {
+            "ID": "r1",
+            "Name": "Mystery",
+            "EQ": {"SeriesID": "SR1001"},
+            "KeepNum": 3,
+            "KeepOnly": "last",
+            "Limit": 3,
+            "Rerecord": False,
+        }
+    )
+    fake.rules.append(
+        {
+            "ID": "r2",
+            "Name": "Ken Burns Documentaries",
+            "EQ": {},
+            "IN": {"Summary": "Ken Burns"},
+            "KeepNum": 3,
+            "KeepOnly": "last",
+            "Limit": 3,
+        }
     )
     page = await tools.ok("channels_list_passes")
-    assert page["items"][0]["id"] == "r1"
-    assert page["items"][0]["criteria"]["series_id"] == "SR1001"
+    by_id = {item["id"]: item for item in page["items"]}
+    assert by_id["r1"]["criteria"]["series_id"] == "SR1001"
+    assert by_id["r1"]["keep_num"] == 3
+    assert by_id["r1"]["has_unsupported_fields"] is False
+    assert by_id["r2"]["criteria"]["in"]["Summary"] == "Ken Burns"
+    assert by_id["r2"]["criteria"]["series_id"] is None
+    assert by_id["r2"]["has_unsupported_fields"] is False
 
 
 async def test_search_guide(tools: Tools) -> None:

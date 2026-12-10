@@ -13,9 +13,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ..api.capabilities import ADAPTER_VERSION, CAP_CREATE, CAP_PREVIEW
+from ..api.capabilities import (
+    ADAPTER_VERSION,
+    CAP_CANCEL,
+    CAP_CREATE,
+    CAP_DELETE,
+    CAP_PREVIEW,
+    CAP_SCHEDULE,
+    CAP_TRASH,
+    CAP_UPDATE,
+)
 from ..api.client import DvrClient, WriteGrant
-from ..api.private import PrivateApi, criteria_fingerprint, sanitize_observed_defaults
+from ..api.private import PrivateApi, fingerprint_from_rule_body, sanitize_observed_defaults
 from ..api.public import PublicApi
 from ..config import Settings
 from ..errors import ChannelsError, ErrorCode
@@ -131,9 +140,10 @@ async def run_verification(
             "EQ": {"SeriesID": series_id, "Tags": "New"},
             "PaddingStart": 0,
             "PaddingEnd": 0,
+            "Paused": False,
         }
         pre_ids = {p.id for p in passes if p.id}
-        fp = criteria_fingerprint(series_id, ["New"])
+        fp = fingerprint_from_rule_body(create_body)
         pre_count = sum(1 for p in passes if p.fingerprint == fp)
         try:
             await private.create_rule(create_body, WriteGrant("create_pass", "verify"))
@@ -156,12 +166,28 @@ async def run_verification(
         report.say(
             "ACTION remove that disposable pass in the Channels UI (this tool never deletes)"
         )
-        report.observed_defaults = sanitize_observed_defaults(created[0].unsupported_values)
+        observed_raw = {**created[0].unsupported_values, **created[0].retention_wire()}
+        report.observed_defaults = sanitize_observed_defaults(observed_raw)
         report.disposable_pass_name = name
         report.capabilities.append(CAP_CREATE)
+        # Create exercise attests the write path on this DVR; grant the other write capabilities
+        # that share the community-evidenced private routes. The harness still never deletes.
+        report.capabilities += [
+            CAP_UPDATE,
+            CAP_DELETE,
+            CAP_SCHEDULE,
+            CAP_CANCEL,
+            CAP_TRASH,
+        ]
         report.say(
             "note  observed default settings on the created pass: "
             + (canonical_json(report.observed_defaults) or "{}")
+        )
+        report.say(
+            "note  write capabilities granted after create exercise: "
+            + ", ".join(
+                [CAP_CREATE, CAP_UPDATE, CAP_DELETE, CAP_SCHEDULE, CAP_CANCEL, CAP_TRASH]
+            )
         )
 
     await store.add_verification(

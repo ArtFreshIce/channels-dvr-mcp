@@ -80,6 +80,24 @@ class GuideService:
         self._cache = cache
         self._pager = pager
 
+    async def resolve_airing_ref(
+        self, ref: str
+    ) -> tuple[str | None, GuideAiringWire, Airing]:
+        """Resolve an ``airing_ref`` against the next 7 days of guide data."""
+        now = datetime.now(UTC).replace(microsecond=0)
+        pairs, _meta = await self.fetch_window(now, now + MAX_WINDOW, fresh=True)
+        warnings: list[str] = []
+        zone = None
+        for channel, wire in pairs:
+            chan = channel_key(channel)
+            if airing_ref(chan, wire) == ref:
+                airing = to_airing(channel, wire, zone, warnings)
+                return chan, wire, airing
+        raise ChannelsError(
+            ErrorCode.NOT_FOUND,
+            "airing_ref could not be resolved in the next 7 days of guide data.",
+        )
+
     def validate_window(self, start: str, end: str) -> tuple[datetime, datetime]:
         start_dt = parse_rfc3339(start, field="start")
         end_dt = parse_rfc3339(end, field="end")

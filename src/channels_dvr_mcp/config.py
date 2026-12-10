@@ -74,6 +74,7 @@ class Settings(BaseSettings):
 
     enable_writes: bool = False
     enable_destructive: bool = False
+    require_cli_approval: bool = True
     allowed_actions: Annotated[list[Action], NoDecode] = Field(default_factory=list)
     private_api_profile: str | None = None
     state_dir: Path | None = None
@@ -126,6 +127,14 @@ class Settings(BaseSettings):
 
         if self.enable_destructive and not self.enable_writes:
             raise ConfigError("enable_destructive requires enable_writes.")
+        if not self.require_cli_approval:
+            if not self.enable_writes:
+                raise ConfigError("require_cli_approval=false requires enable_writes.")
+            if self.transport != "stdio":
+                raise ConfigError(
+                    "require_cli_approval=false is only allowed with transport=stdio "
+                    "(trusted local operator chat confirmation)."
+                )
         if self.private_api_profile is not None and self.private_api_profile not in KNOWN_PROFILES:
             raise ConfigError("private_api_profile is not a registered profile ID.")
         if self.enable_writes:

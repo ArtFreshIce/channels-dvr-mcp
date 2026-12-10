@@ -1,9 +1,7 @@
 """The complete outbound route allowlist (DESIGN.md sections 3 and 8).
 
 Adapters name a route by key; they never supply a method or free-form path. The HTTP client
-refuses anything not in this table. There is deliberately no route for pass update/delete,
-airing scheduling, job cancellation, file deletion or watched-state changes: those are
-hypotheses (evidence level H) and must not be reachable until verified (section 11).
+refuses anything not in this table.
 """
 
 from __future__ import annotations
@@ -71,6 +69,14 @@ _ROUTES = [
     Route("status.get", "GET", "/status", Kind.READ, "H"),
     Route("rules.test", "POST", "/dvr/rules/test", Kind.PREVIEW, "C", True, has_body=True),
     Route("rules.new", "POST", "/dvr/rules/new", Kind.WRITE, "C", True, has_body=True),
+    Route("rules.update", "PUT", "/dvr/rules/{id}", Kind.WRITE, "C", True, has_body=True),
+    Route("rules.delete", "DELETE", "/dvr/rules/{id}", Kind.WRITE, "C", True),
+    Route("jobs.private_list", "GET", "/dvr/jobs", Kind.READ, "C", True),
+    Route("jobs.new", "POST", "/dvr/jobs/new", Kind.WRITE, "C", True, has_body=True),
+    Route("jobs.delete", "DELETE", "/dvr/jobs/{id}", Kind.WRITE, "C", True),
+    Route("files.list", "GET", "/dvr/files", Kind.READ, "C", True),
+    Route("files.get", "GET", "/dvr/files/{id}", Kind.READ, "C", True),
+    Route("files.delete", "DELETE", "/dvr/files/{id}", Kind.WRITE, "C", True),
 ]
 
 ROUTES: dict[str, Route] = {r.key: r for r in _ROUTES}

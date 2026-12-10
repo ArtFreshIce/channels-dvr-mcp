@@ -54,27 +54,137 @@ async def test_read_only_deployment_denies_execute_even_if_called_directly(
     assert fake.mutation_count() == 0
 
 
-async def test_unimplemented_actions_are_refused_at_prepare(h: Harness) -> None:
-    for change in (
-        {"action": "delete_pass", "pass_id": "r1", "expected_revision": "abcdefgh"},
+async def test_trusted_stdio_skips_cli_approve(fake: FakeDvr, state_dir: Path) -> None:
+    async for h in build_harness(fake, state_dir, require_cli_approval=False):
+        await h.verify()
+        plan = await h.prepare()
+        assert plan["executable"] is True
+        assert plan["approval_required"] is False
+        assert "approval_command" not in plan
+        result = (await h.execute(plan["plan_id"]))["data"]
+        assert result["status"] == "succeeded"
+        break
+
+
+async def test_list_pass_matches_uses_verified_preview(h: Harness) -> None:
+    err = await h.tools.err("channels_list_pass_matches", pass_id="missing")
+    assert err["code"] == "UNSUPPORTED_CAPABILITY"
+    await h.verify(exercise=False)
+    h.fake.rules.append(
         {
+            "ID": "rule-match",
+            "Name": "Mystery matches",
+            "EQ": {"SeriesID": "SR1001", "Tags": "New"},
+            "PaddingStart": 0,
+            "PaddingEnd": 0,
+        }
+    )
+    matches = await h.tools.ok("channels_list_pass_matches", pass_id="rule-match")
+    assert matches["mode"] == "server_rule_test"
+    assert matches["match_count"] > 0
+    assert matches["samples"]
+
+
+async def test_update_delete_schedule_cancel_trash_prepare_and_execute(h: Harness) -> None:
+    await h.verify()
+    # Seed a pass we can update/delete.
+    h.fake.rules.append(
+        {
+            "ID": "rule-seed",
+            "Name": "Seed pass",
+            "EQ": {"SeriesID": "SR1002", "Tags": "New"},
+            "PaddingStart": 0,
+            "PaddingEnd": 0,
+            "Paused": False,
+        }
+    )
+    passes = await h.tools.ok("channels_list_passes")
+    seed = next(p for p in passes["items"] if p["id"] == "rule-seed")
+    rev = seed["revision_hash"]
+
+    mutations_before = h.fake.mutation_count()
+    update = await h.tools.ok(
+        "channels_prepare_change",
+        change={
             "action": "update_pass",
-            "pass_id": "r1",
-            "expected_revision": "abcdefgh",
-            "patch": {"paused": True},
+            "pass_id": "rule-seed",
+            "expected_revision": rev,
+            "patch": {"paused": True, "keep_num": 2},
         },
-        {"action": "schedule_airing", "airing_ref": "x"},
-        {"action": "cancel_job", "job_id": "1", "expected_revision": "abcdefgh"},
-        {
+    )
+    assert update["executable"] is True
+    assert h.fake.mutation_count() == mutations_before
+    await h.approve(update["plan_id"])
+    updated = (await h.execute(update["plan_id"]))["data"]
+    assert updated["status"] == "succeeded"
+    assert next(r for r in h.fake.rules if r["ID"] == "rule-seed")["Paused"] is True
+
+    passes = await h.tools.ok("channels_list_passes")
+    seed = next(p for p in passes["items"] if p["id"] == "rule-seed")
+    delete = await h.tools.ok(
+        "channels_prepare_change",
+        change={
+            "action": "delete_pass",
+            "pass_id": "rule-seed",
+            "expected_revision": seed["revision_hash"],
+        },
+    )
+    await h.approve(delete["plan_id"], answer="DELETE pass rule-seed")
+    deleted = (await h.execute(delete["plan_id"]))["data"]
+    assert deleted["status"] == "succeeded"
+    assert all(r.get("ID") != "rule-seed" for r in h.fake.rules)
+
+    jobs = await h.tools.ok("channels_list_jobs")
+    job = jobs["items"][0]
+    cancel = await h.tools.ok(
+        "channels_prepare_change",
+        change={
+            "action": "cancel_job",
+            "job_id": job["id"],
+            "expected_revision": job["revision_hash"],
+        },
+    )
+    await h.approve(cancel["plan_id"], answer=f"CANCEL job {job['id']}")
+    cancelled = (await h.execute(cancel["plan_id"]))["data"]
+    assert cancelled["status"] == "succeeded"
+    assert all(j["id"] != job["id"] for j in h.fake._jobs())
+
+    rec = await h.tools.ok("channels_get_recording", kind="episode", id="2000")
+    trash = await h.tools.ok(
+        "channels_prepare_change",
+        change={
             "action": "trash_recording",
             "kind": "episode",
-            "recording_id": "1",
-            "expected_revision": "abcdefgh",
+            "recording_id": "2000",
+            "expected_revision": rec["revision_hash"],
         },
-    ):
-        err = await h.tools.err("channels_prepare_change", change=change)
-        assert err["code"] == "UNSUPPORTED_CAPABILITY", change
-    assert h.fake.mutation_count() == 0
+    )
+    await h.approve(trash["plan_id"], answer="DELETE episode 2000")
+    trashed = (await h.execute(trash["plan_id"]))["data"]
+    assert trashed["status"] == "succeeded"
+    assert all(e["id"] != "2000" for e in h.fake.episodes)
+
+    from datetime import UTC, datetime, timedelta
+
+    start = datetime.now(UTC).replace(microsecond=0)
+    end = start + timedelta(days=1)
+    guide = await h.tools.ok(
+        "channels_search_guide",
+        query="Mystery",
+        start=start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        end=end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    assert guide["items"], "expected guide hits for schedule_airing"
+    airing_ref = guide["items"][0]["airing_ref"]
+    schedule = await h.tools.ok(
+        "channels_prepare_change",
+        change={"action": "schedule_airing", "airing_ref": airing_ref},
+    )
+    assert schedule["executable"] is True
+    await h.approve(schedule["plan_id"])
+    scheduled = (await h.execute(schedule["plan_id"]))["data"]
+    assert scheduled["status"] == "succeeded"
+    assert scheduled.get("resulting_job") or scheduled.get("evidence")
 
 
 # -- prepare ---------------------------------------------------------------------------
@@ -160,6 +270,19 @@ async def test_prepare_validates_input(h: Harness) -> None:
         {"action": "create_pass", "name": "n", "series_id": "../x"},
         {"action": "create_pass", "name": "n", "series_id": "SR1", "extra": 1},
         {"action": "create_pass", "name": "n", "series_id": "SR1", "padding_start_seconds": 99999},
+        {"action": "create_pass", "name": "n"},
+        {"action": "create_pass", "name": "n", "new_only": True},
+        {
+            "action": "create_pass",
+            "name": "n",
+            "series_id": "SR1",
+            "match": {"eq": {"SeriesID": "SR2"}},
+        },
+        {
+            "action": "create_pass",
+            "name": "n",
+            "match": {"eq": {"UnknownField": "x"}},
+        },
         {"action": "nope"},
     ):
         err = await h.tools.err("channels_prepare_change", change=bad)
@@ -253,7 +376,59 @@ async def test_approved_body_is_what_gets_sent(h: Harness) -> None:
         "EQ": {"SeriesID": "SR1002"},
         "PaddingStart": 60,
         "PaddingEnd": 120,
+        "Paused": False,
     }
+
+
+async def test_advanced_cast_pass_with_keep_last_three(h: Harness) -> None:
+    await h.verify()
+    plan = await h.tools.ok(
+        "channels_prepare_change",
+        change={
+            "action": "create_pass",
+            "name": "Tim McGraw",
+            "match": {"eq": {"Cast": "Alex Example"}},
+            "keep_num": 3,
+            "keep_only": "last",
+            "limit": 3,
+        },
+    )
+    assert plan["executable"] is True
+    assert plan["retention"]["source"] == "requested"
+    assert plan["retention"]["requested_settings"] == {
+        "KeepNum": 3,
+        "KeepOnly": "last",
+        "Limit": 3,
+    }
+    assert plan["preview"]["mode"] == "server_rule_test"
+    await h.approve(plan["plan_id"])
+    result = await h.execute(plan["plan_id"])
+    assert "error" not in result, result
+    data = result["data"]
+    assert data["status"] == "succeeded"
+    sent = [b for m, p, _, b in h.fake.requests if m == "POST" and p == "/dvr/rules/new"][-1]
+    assert sent == {
+        "Name": "Tim McGraw",
+        "EQ": {"Cast": "Alex Example"},
+        "PaddingStart": 0,
+        "PaddingEnd": 0,
+        "Paused": False,
+        "KeepNum": 3,
+        "KeepOnly": "last",
+        "Limit": 3,
+    }
+    created = data["resulting_pass"]
+    assert created["criteria"]["eq"]["Cast"] == "Alex Example"
+    assert created["keep_num"] == 3
+    assert created["keep_only"] == "last"
+    assert created["limit"] == 3
+
+
+async def test_explicit_retention_skips_unknown_defaults_blocker(h: Harness) -> None:
+    plan = await h.prepare("SR1001", "With keep", keep_num=1, keep_only="last")
+    assert "retention_defaults_unknown" not in plan["blockers"]
+    assert plan["retention"]["known"] is True
+    assert plan["retention"]["source"] == "requested"
 
 
 # -- expiry, ownership, tampering --------------------------------------------------------

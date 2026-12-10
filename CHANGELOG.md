@@ -11,6 +11,47 @@ parameters, or changed destructive semantics require a major release after 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `require_cli_approval` (default `true`). Set `false` with `transport=stdio` to allow execute
+  after chat confirmation without a Terminal `approve` step (trusted local operator only).
+
+## [0.3.0] — 2026-12-10
+
+### Added
+
+- Write actions: `update_pass`, `delete_pass`, `schedule_airing`, `cancel_job`, and
+  `trash_recording` (prepare → CLI approve → execute), gated by verification and policy.
+- Create-pass gaps: `match.gt` / `match.lt` operators and `image_url`.
+- `channels_list_pass_matches` — guide matches for an existing pass via verified rule-test preview.
+
+### Changed
+
+- Adapter / package version `0.3.0` (re-run local `verify --exercise-create` after upgrade;
+  create exercise now unlocks the full write capability set for this DVR fingerprint).
+- `channels_prepare_change` description covers all implemented actions.
+
+### Notes
+
+- Trash refuses locked or unknown-lock recordings (movies have unknown lock and are refused).
+- Verify harness still never deletes; operators remove disposable create-exercise passes in the UI.
+
+## [0.2.0] — 2026-12-10
+
+### Added
+
+- Advanced `create_pass`: match operators `EQ`/`IN`/`NE`/`NI` (allowlisted fields including
+  `Cast`, `Summary`, `Title`, `Channel`, `Genres`, `Time`) plus explicit retention/settings
+  (`keep_num`, `keep_only`, `limit`, `rerecord`, `priority`, `duplicates`, `paused`).
+- `channels_list_passes` surfaces match criteria and retention fields instead of treating
+  them as unsupported.
+
+### Changed
+
+- Adapter / package version `0.2.0` (re-run local `verify --exercise-create` after upgrade).
+- `series_id` on `create_pass` is optional when `match` is provided; `new_only` still requires
+  `series_id`.
+
 ### Fixed
 
 - Create-pass postcondition re-read failures no longer leave operations stuck in `executing`

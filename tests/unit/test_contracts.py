@@ -26,18 +26,31 @@ def test_manifest_operations_match_routes_exactly() -> None:
         assert op["side_effect"] == expected, key
 
 
-def test_no_destructive_or_ambiguous_methods_are_reachable() -> None:
-    assert {r.method for r in ROUTES.values()} == {"GET", "POST"}
+def test_write_and_preview_routes_are_explicit() -> None:
+    assert {r.method for r in ROUTES.values()} == {"GET", "POST", "PUT", "DELETE"}
     posts = {k for k, r in ROUTES.items() if r.method == "POST"}
-    assert posts == {"rules.test", "rules.new"}
-    writes = [k for k, r in ROUTES.items() if r.kind is Kind.WRITE]
-    assert writes == ["rules.new"]
-    for route in ROUTES.values():
-        if route.kind is not Kind.READ:
-            assert route.requires_profile
-            assert route.has_body
+    assert posts == {"rules.test", "rules.new", "jobs.new"}
+    writes = sorted(k for k, r in ROUTES.items() if r.kind is Kind.WRITE)
+    assert writes == [
+        "files.delete",
+        "jobs.delete",
+        "jobs.new",
+        "rules.delete",
+        "rules.new",
+        "rules.update",
+    ]
+    for key, route in ROUTES.items():
+        if route.kind is Kind.WRITE:
+            assert route.requires_profile, key
+            if route.method in ("POST", "PUT"):
+                assert route.has_body, key
+            else:
+                assert not route.has_body, key
+        elif route.kind is Kind.PREVIEW:
+            assert route.requires_profile, key
+            assert route.has_body, key
         else:
-            assert not route.has_body
+            assert not route.has_body, key
 
 
 def test_every_private_or_hypothesis_route_is_gated_correctly() -> None:
@@ -60,7 +73,7 @@ def test_actions_are_either_implemented_or_declared_unregistered() -> None:
     unregistered = set(manifest["unregistered_actions"])
     all_actions = {a.value for a in Action}
     implemented = {a.value for a in IMPLEMENTED_ACTIONS}
-    assert implemented == {"create_pass"}
+    assert implemented == all_actions
     assert unregistered == all_actions - implemented
 
 

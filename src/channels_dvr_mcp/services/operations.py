@@ -23,25 +23,37 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..api.capabilities import (
+    CAP_CANCEL,
     CAP_CREATE,
+    CAP_DELETE,
+    CAP_SCHEDULE,
+    CAP_TRASH,
+    CAP_UPDATE,
     IMPLEMENTED_ACTIONS,
     CapabilityRegistry,
+    action_capability,
 )
 from ..api.client import WriteGrant
-from ..api.private import PrivateApi, RawPass, criteria_fingerprint
+from ..api.private import PrivateApi, RawPass, fingerprint_from_rule_body
 from ..config import Action, Settings
 from ..errors import ChannelsError, ErrorCode, OutcomeUnknownError
 from ..logging import LOGGER_NAME, log_event
 from ..models.tools import (
+    CancelJobInput,
     CreatePassInput,
+    DeletePassInput,
+    ScheduleAiringInput,
+    TrashRecordingInput,
+    UpdatePassInput,
 )
 from ..policy import Policy, Principal
 from ..state.database import OperationRow, PlanRow, StateStore, canonical_json
-from ..timeutil import format_utc
+from ..timeutil import format_utc, normalize_epoch
 from .duplicates import DuplicateService
 from .guide import GuideService
 from .library import LibraryService
 from .passes import PassService, to_pass
+from .write_actions import apply_pass_patch, schedule_job_body
 
 _log = logging.getLogger(LOGGER_NAME)
 
@@ -54,16 +66,93 @@ def _sha(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode()).hexdigest()[:32]
 
 
+def _requested_retention(change: CreatePassInput) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if change.keep_num is not None:
+        out["KeepNum"] = change.keep_num
+    if change.keep_only is not None:
+        out["KeepOnly"] = change.keep_only
+    if change.limit is not None:
+        out["Limit"] = change.limit
+    if change.rerecord is not None:
+        out["Rerecord"] = change.rerecord
+    return out
+
+
 def create_body(change: CreatePassInput) -> dict[str, Any]:
-    """The only request body this server ever sends to /dvr/rules/new (illustrated in section 3.3)."""
-    eq: dict[str, Any] = {"SeriesID": change.series_id}
-    if change.new_only:
-        eq["Tags"] = "New"
-    return {
+    """The only request body this server ever sends to /dvr/rules/new."""
+    eq: dict[str, Any] = {}
+    inn: dict[str, Any] = {}
+    ne: dict[str, Any] = {}
+    ni: dict[str, Any] = {}
+    gt: dict[str, Any] = {}
+    lt: dict[str, Any] = {}
+    if change.match is not None:
+        if change.match.eq:
+            eq.update(change.match.eq)
+        if change.match.in_:
+            inn.update(change.match.in_)
+        if change.match.ne:
+            ne.update(change.match.ne)
+        if change.match.ni:
+            ni.update(change.match.ni)
+        if change.match.gt:
+            gt.update(change.match.gt)
+        if change.match.lt:
+            lt.update(change.match.lt)
+    if change.series_id is not None:
+        eq["SeriesID"] = change.series_id
+        new_only = True if change.new_only is None else change.new_only
+        if new_only:
+            eq["Tags"] = "New"
+    body: dict[str, Any] = {
         "Name": change.name,
         "EQ": eq,
         "PaddingStart": change.padding_start_seconds,
         "PaddingEnd": change.padding_end_seconds,
+        "Paused": change.paused,
+    }
+    if inn:
+        body["IN"] = inn
+    if ne:
+        body["NE"] = ne
+    if ni:
+        body["NI"] = ni
+    if gt:
+        body["GT"] = gt
+    if lt:
+        body["LT"] = lt
+    if change.keep_num is not None:
+        body["KeepNum"] = change.keep_num
+    if change.keep_only is not None:
+        body["KeepOnly"] = change.keep_only
+    if change.limit is not None:
+        body["Limit"] = change.limit
+    if change.rerecord is not None:
+        body["Rerecord"] = change.rerecord
+    if change.priority is not None:
+        body["Priority"] = change.priority
+    if change.duplicates is not None:
+        body["Duplicates"] = change.duplicates
+    if change.image_url is not None:
+        body["Image"] = change.image_url
+    return body
+
+
+def _criteria_diff(body: dict[str, Any]) -> dict[str, Any]:
+    eq = body.get("EQ") if isinstance(body.get("EQ"), dict) else {}
+    tags_raw = eq.get("Tags")
+    tags = [tags_raw] if isinstance(tags_raw, str) else list(tags_raw or [])
+    series_id = eq.get("SeriesID") if isinstance(eq.get("SeriesID"), str) else None
+    return {
+        "series_id": series_id,
+        "tags": tags,
+        "eq": dict(eq),
+        "in": dict(body["IN"]) if isinstance(body.get("IN"), dict) else {},
+        "ne": dict(body["NE"]) if isinstance(body.get("NE"), dict) else {},
+        "ni": dict(body["NI"]) if isinstance(body.get("NI"), dict) else {},
+        "gt": dict(body["GT"]) if isinstance(body.get("GT"), dict) else {},
+        "lt": dict(body["LT"]) if isinstance(body.get("LT"), dict) else {},
     }
 
 
@@ -116,7 +205,9 @@ class OperationsService:
         return []
 
     @staticmethod
-    def _dup_scope(passes: list[RawPass], series_id: str) -> list[RawPass]:
+    def _dup_scope(passes: list[RawPass], series_id: str | None) -> list[RawPass]:
+        if series_id is None:
+            return list(passes)
         return [p for p in passes if p.series_id == series_id or p.series_id is None]
 
     @staticmethod
@@ -138,23 +229,35 @@ class OperationsService:
                 self._registry.action_blockers(action)[0],
                 details={"action": action.value, "evidence": "H"},
             )
-        if not isinstance(change, CreatePassInput):  # pragma: no cover - guarded above
-            raise ChannelsError(ErrorCode.UNSUPPORTED_CAPABILITY, "Unsupported action.")
         if self._settings.private_api_profile is None:
             raise ChannelsError(
                 ErrorCode.UNSUPPORTED_CAPABILITY,
-                "create_pass needs private_api_profile to be configured.",
-                details={"capability": CAP_CREATE},
+                "This write action needs private_api_profile to be configured.",
+                details={"capability": action.value},
             )
         await self._registry.refresh()
-        return await self._prepare_create(store, principal, change)
+        if isinstance(change, CreatePassInput):
+            return await self._prepare_create(store, principal, change)
+        if isinstance(change, UpdatePassInput):
+            return await self._prepare_update(store, principal, change)
+        if isinstance(change, DeletePassInput):
+            return await self._prepare_delete(store, principal, change)
+        if isinstance(change, ScheduleAiringInput):
+            return await self._prepare_schedule(store, principal, change)
+        if isinstance(change, CancelJobInput):
+            return await self._prepare_cancel(store, principal, change)
+        if isinstance(change, TrashRecordingInput):
+            return await self._prepare_trash(store, principal, change)
+        raise ChannelsError(ErrorCode.UNSUPPORTED_CAPABILITY, "Unsupported action.")
 
     async def _prepare_create(
         self, store: StateStore, principal: Principal, change: CreatePassInput
     ) -> dict[str, Any]:
         body = create_body(change)
-        tags = ["New"] if change.new_only else []
-        fingerprint = criteria_fingerprint(change.series_id, tags)
+        fingerprint = fingerprint_from_rule_body(body)
+        criteria = _criteria_diff(body)
+        series_id = criteria["series_id"]
+        requested_retention = _requested_retention(change)
 
         # Fresh (uncached) read: prepare also establishes what execution will re-verify.
         passes, _skipped, _ = await self._passes.fetch(fresh=True)
@@ -168,13 +271,17 @@ class OperationsService:
                 "existing_pass": to_pass(exact[0]).model_dump(mode="json"),
                 "note": "An identical pass already exists; no change is needed.",
             }
-        scope = self._dup_scope(passes, change.series_id)
-        possible = [p for p in scope if p.series_id == change.series_id]
-        unparseable = [p for p in scope if p.series_id is None]
+        scope = self._dup_scope(passes, series_id)
+        if series_id is not None:
+            possible = [p for p in scope if p.series_id == series_id]
+            unparseable = [p for p in scope if p.series_id is None]
+        else:
+            possible = []
+            unparseable = [p for p in scope if p.has_unsupported_fields]
         dup_hash = self._dup_hash(scope)
 
         report = await self._duplicates.check(
-            series_id=change.series_id, title=change.name, fresh_passes=passes
+            series_id=series_id, title=change.name, fresh_passes=passes
         )
         preview = await self._preview(body, change)
         blockers: list[str] = []
@@ -184,12 +291,21 @@ class OperationsService:
             blockers.append("create_unverified")
         observed = self._registry.observed_defaults()
         retention: dict[str, Any]
-        if observed is None:
+        if requested_retention:
+            retention = {
+                "known": True,
+                "source": "requested",
+                "requested_settings": requested_retention,
+                "observed_settings_on_verification_pass": observed,
+                "note": "Retention fields listed in requested_settings will be sent on create.",
+            }
+        elif observed is None:
             blockers.append("retention_defaults_unknown")
             retention = {
                 "known": False,
                 "note": "The DVR's effective retention/keep defaults for a new pass have not been "
-                "captured. Run `channels-dvr-mcp verify --exercise-create` on a test pass.",
+                "captured. Run `channels-dvr-mcp verify --exercise-create` on a test pass, "
+                "or set keep_num/keep_only/limit/rerecord explicitly.",
             }
         else:
             retention = {
@@ -214,22 +330,34 @@ class OperationsService:
         ]
         if not retention["known"]:
             unknown_effects.append("Automatic deletion / keep-count defaults are unknown.")
+        if series_id is not None:
+            known_effects = [
+                f"Creates one series pass named {change.name!r} for SeriesID {series_id}."
+            ]
+        else:
+            known_effects = [f"Creates one advanced pass named {change.name!r}."]
+        if requested_retention:
+            known_effects.append(f"Requested retention: {requested_retention}.")
+        after: dict[str, Any] = {
+            "name": change.name,
+            "criteria": criteria,
+            "paused": change.paused,
+            "padding_start_seconds": change.padding_start_seconds,
+            "padding_end_seconds": change.padding_end_seconds,
+        }
+        if requested_retention:
+            after["retention"] = requested_retention
+        if change.priority is not None:
+            after["priority"] = change.priority
+        if change.duplicates is not None:
+            after["duplicates"] = change.duplicates
         result: dict[str, Any] = {
             "plan_id": plan_id,
             "status": "prepared",
             "action": change.action,
             "normalized_action": body,
-            "targets": {"series_id": change.series_id, "name": change.name},
-            "diff": {
-                "before": None,
-                "after": {
-                    "name": change.name,
-                    "criteria": {"series_id": change.series_id, "tags": tags},
-                    "paused": False,
-                    "padding_start_seconds": change.padding_start_seconds,
-                    "padding_end_seconds": change.padding_end_seconds,
-                },
-            },
+            "targets": {"series_id": series_id, "name": change.name, "criteria": criteria},
+            "diff": {"before": None, "after": after},
             "affected_jobs": preview.pop("affected_jobs", []),
             "duplicate_findings": report.model_dump(mode="json"),
             "possible_duplicate_passes": [
@@ -237,9 +365,7 @@ class OperationsService:
             ][:20],
             "preview": preview,
             "retention": retention,
-            "known_effects": [
-                f"Creates one series pass named {change.name!r} for SeriesID {change.series_id}."
-            ],
+            "known_effects": known_effects,
             "unknown_effects": unknown_effects,
             "risk": risk,
             "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
@@ -248,11 +374,32 @@ class OperationsService:
             "executable": executable,
             "blockers": blockers,
         }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body, body_hash, result, revision, dup_hash,
+            executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.CREATE_PASS, "prepared")
+
+    async def _persist_plan(
+        self,
+        store: StateStore,
+        principal: Principal,
+        action: str,
+        plan_id: str,
+        body: dict[str, Any],
+        body_hash: str,
+        result: dict[str, Any],
+        revision: str,
+        dup_hash: str,
+        executable: bool,
+        blockers: list[str],
+        now: float,
+    ) -> None:
         await store.create_plan(
             plan_id=plan_id,
             principal=principal.key,
             dvr_fingerprint=self._registry.fingerprint,
-            action=change.action,
+            action=action,
             body=body,
             body_hash=body_hash,
             result=result,
@@ -263,8 +410,299 @@ class OperationsService:
             created_at=now,
             expires_at=now + PLAN_TTL_SECONDS,
         )
-        await self._audit("plan_prepared", principal, plan_id=plan_id, action=change.action)
-        return self._decorate(result, principal, Action.CREATE_PASS, "prepared")
+        await self._audit("plan_prepared", principal, plan_id=plan_id, action=action)
+
+    def _cap_blockers(self, action: Action, capability: str) -> list[str]:
+        blockers: list[str] = []
+        if not self._registry.is_verified(capability):
+            blockers.append(f"no local verification record for {capability}")
+        return blockers
+
+    async def _prepare_update(
+        self, store: StateStore, principal: Principal, change: UpdatePassInput
+    ) -> dict[str, Any]:
+        if not change.patch.has_changes():
+            raise ChannelsError(ErrorCode.INVALID_ARGUMENT, "update_pass patch must change a field.")
+        from ..api.private import parse_pass
+
+        try:
+            resp = await self._private._client.request(
+                "rules.get", path_params={"id": change.pass_id}
+            )
+        except ChannelsError as exc:
+            if exc.code is ErrorCode.NOT_FOUND:
+                raise ChannelsError(ErrorCode.NOT_FOUND, "No such pass.") from exc
+            raise
+        wire = resp.data if isinstance(resp.data, dict) else None
+        raw = parse_pass(wire) if wire else None
+        if raw is None or raw.id is None:
+            raise ChannelsError(ErrorCode.NOT_FOUND, "No such pass.")
+        if raw.revision_hash != change.expected_revision:
+            raise ChannelsError(
+                ErrorCode.STALE_PLAN,
+                "Pass revision changed; re-read the pass and prepare again.",
+                details={"reason": "revision_mismatch"},
+            )
+        body = apply_pass_patch(raw, wire or {}, change.patch)
+        body_for_plan = {**body, "pass_id": change.pass_id}
+        blockers = self._cap_blockers(Action.UPDATE_PASS, CAP_UPDATE)
+        now = self._clock()
+        plan_id = str(uuid.uuid4())
+        body_hash = _sha(body)
+        dup_hash = _sha(raw.revision_hash)
+        revision = self._plan_revision(body_hash, dup_hash)
+        executable = not blockers
+        result = {
+            "plan_id": plan_id,
+            "status": "prepared",
+            "action": change.action,
+            "normalized_action": body,
+            "targets": {"pass_id": change.pass_id, "name": body.get("Name")},
+            "diff": {
+                "before": to_pass(raw).model_dump(mode="json"),
+                "after": body,
+            },
+            "preview": {"mode": "n/a"},
+            "retention": {"known": True, "source": "patch"},
+            "known_effects": [f"Updates pass {change.pass_id!r}."],
+            "unknown_effects": ["Channels may reschedule jobs after criteria/retention changes."],
+            "risk": "elevated",
+            "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
+            "revision_hash": revision,
+            "approval_required": True,
+            "executable": executable,
+            "blockers": blockers,
+        }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body_for_plan, body_hash, result,
+            revision, dup_hash, executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.UPDATE_PASS, "prepared")
+
+    async def _prepare_delete(
+        self, store: StateStore, principal: Principal, change: DeletePassInput
+    ) -> dict[str, Any]:
+        passes, _, _ = await self._passes.fetch(fresh=True)
+        raw = next((p for p in passes if p.id == change.pass_id), None)
+        if raw is None:
+            raise ChannelsError(ErrorCode.NOT_FOUND, "No such pass.")
+        if raw.revision_hash != change.expected_revision:
+            raise ChannelsError(
+                ErrorCode.STALE_PLAN,
+                "Pass revision changed; re-read the pass and prepare again.",
+                details={"reason": "revision_mismatch"},
+            )
+        body = {"pass_id": change.pass_id, "expected_revision": change.expected_revision}
+        blockers = self._cap_blockers(Action.DELETE_PASS, CAP_DELETE)
+        now = self._clock()
+        plan_id = str(uuid.uuid4())
+        body_hash = _sha(body)
+        dup_hash = _sha(raw.revision_hash)
+        revision = self._plan_revision(body_hash, dup_hash)
+        executable = not blockers
+        result = {
+            "plan_id": plan_id,
+            "status": "prepared",
+            "action": change.action,
+            "normalized_action": body,
+            "targets": {"pass_id": change.pass_id, "name": raw.name},
+            "diff": {"before": to_pass(raw).model_dump(mode="json"), "after": None},
+            "preview": {"mode": "n/a"},
+            "retention": {"known": True, "note": "Deleting a pass may cancel future jobs."},
+            "known_effects": [
+                f"Deletes pass {change.pass_id!r} ({raw.name!r}).",
+                "Future recordings scheduled by this pass may be cancelled.",
+            ],
+            "unknown_effects": ["Existing recordings are not deleted by pass deletion."],
+            "risk": "elevated",
+            "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
+            "revision_hash": revision,
+            "approval_required": True,
+            "executable": executable,
+            "blockers": blockers,
+        }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body, body_hash, result,
+            revision, dup_hash, executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.DELETE_PASS, "prepared")
+
+    async def _prepare_schedule(
+        self, store: StateStore, principal: Principal, change: ScheduleAiringInput
+    ) -> dict[str, Any]:
+        channel, wire, airing = await self._guide.resolve_airing_ref(change.airing_ref)
+        if channel is None or wire.Time is None or wire.Duration is None:
+            raise ChannelsError(
+                ErrorCode.NOT_FOUND,
+                "airing_ref could not be resolved in the next 7 days of guide data.",
+            )
+        time_epoch, duration = int(wire.Time), int(wire.Duration)
+        body = schedule_job_body(
+            title=airing.title,
+            channel=channel,
+            time_epoch=time_epoch,
+            duration=duration,
+            program_id=airing.program_id,
+            series_id=airing.series_id,
+            episode_title=airing.episode_title,
+            summary=airing.summary,
+        )
+        body_for_plan = {**body, "airing_ref": change.airing_ref}
+        blockers = self._cap_blockers(Action.SCHEDULE_AIRING, CAP_SCHEDULE)
+        if not airing.program_id:
+            blockers.append("airing_missing_program_id")
+        now = self._clock()
+        plan_id = str(uuid.uuid4())
+        body_hash = _sha(body)
+        dup_hash = _sha(change.airing_ref)
+        revision = self._plan_revision(body_hash, dup_hash)
+        executable = not blockers
+        result = {
+            "plan_id": plan_id,
+            "status": "prepared",
+            "action": change.action,
+            "normalized_action": body,
+            "targets": {
+                "airing_ref": change.airing_ref,
+                "title": airing.title,
+                "channel": channel,
+                "start_at": airing.start_at,
+            },
+            "diff": {"before": None, "after": body},
+            "preview": {
+                "mode": "resolved_airing",
+                "samples": [
+                    {
+                        "title": airing.title,
+                        "episode_title": airing.episode_title,
+                        "start_at": airing.start_at,
+                        "channel": channel,
+                        "program_id": airing.program_id,
+                    }
+                ],
+            },
+            "retention": {"known": True, "note": "One-shot jobs do not set pass retention."},
+            "known_effects": [f"Schedules one recording of {airing.title!r} on channel {channel}."],
+            "unknown_effects": ["Tuner conflicts may cause the job to be skipped."],
+            "risk": "elevated",
+            "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
+            "revision_hash": revision,
+            "approval_required": True,
+            "executable": executable,
+            "blockers": blockers,
+        }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body_for_plan, body_hash, result,
+            revision, dup_hash, executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.SCHEDULE_AIRING, "prepared")
+
+    async def _prepare_cancel(
+        self, store: StateStore, principal: Principal, change: CancelJobInput
+    ) -> dict[str, Any]:
+        jobs, _ = await self._library.all_jobs()
+        job = next((j for j in jobs if j.id == change.job_id), None)
+        if job is None:
+            raise ChannelsError(ErrorCode.NOT_FOUND, "No such job.")
+        if job.revision_hash != change.expected_revision:
+            raise ChannelsError(
+                ErrorCode.STALE_PLAN,
+                "Job revision changed; re-read jobs and prepare again.",
+                details={"reason": "revision_mismatch"},
+            )
+        body = {"job_id": change.job_id, "expected_revision": change.expected_revision}
+        blockers = self._cap_blockers(Action.CANCEL_JOB, CAP_CANCEL)
+        now = self._clock()
+        plan_id = str(uuid.uuid4())
+        body_hash = _sha(body)
+        dup_hash = _sha(job.revision_hash)
+        revision = self._plan_revision(body_hash, dup_hash)
+        executable = not blockers
+        result = {
+            "plan_id": plan_id,
+            "status": "prepared",
+            "action": change.action,
+            "normalized_action": body,
+            "targets": {"job_id": change.job_id, "name": job.name, "start_at": job.start_at},
+            "diff": {"before": job.model_dump(mode="json"), "after": None},
+            "preview": {"mode": "n/a"},
+            "retention": {"known": True},
+            "known_effects": [f"Cancels job {change.job_id!r}."],
+            "unknown_effects": [
+                "If recording has already started, cancellation may stop capture mid-stream."
+            ],
+            "risk": "elevated",
+            "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
+            "revision_hash": revision,
+            "approval_required": True,
+            "executable": executable,
+            "blockers": blockers,
+        }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body, body_hash, result,
+            revision, dup_hash, executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.CANCEL_JOB, "prepared")
+
+    async def _prepare_trash(
+        self, store: StateStore, principal: Principal, change: TrashRecordingInput
+    ) -> dict[str, Any]:
+        recording, _warnings = await self._library.get_recording(change.kind, change.recording_id)
+        if recording.revision_hash != change.expected_revision:
+            raise ChannelsError(
+                ErrorCode.STALE_PLAN,
+                "Recording revision changed; re-read and prepare again.",
+                details={"reason": "revision_mismatch"},
+            )
+        blockers = self._cap_blockers(Action.TRASH_RECORDING, CAP_TRASH)
+        if recording.locked is not False:  # True or None (unknown) → refuse
+            blockers.append("recording_locked_or_unknown_lock")
+        body = {
+            "kind": change.kind,
+            "recording_id": change.recording_id,
+            "expected_revision": change.expected_revision,
+            "pass_id": None,
+        }
+        now = self._clock()
+        plan_id = str(uuid.uuid4())
+        body_hash = _sha(body)
+        dup_hash = _sha(recording.revision_hash)
+        revision = self._plan_revision(body_hash, dup_hash)
+        executable = not blockers
+        result = {
+            "plan_id": plan_id,
+            "status": "prepared",
+            "action": change.action,
+            "normalized_action": body,
+            "targets": {
+                "kind": change.kind,
+                "recording_id": change.recording_id,
+                "title": recording.title,
+            },
+            "diff": {"before": recording.model_dump(mode="json"), "after": None},
+            "preview": {"mode": "n/a"},
+            "retention": {
+                "known": True,
+                "note": "DELETE /dvr/files/{id} moves the recording to Channels Trash (not permanent).",
+            },
+            "known_effects": [
+                f"Trashes {change.kind} recording {change.recording_id!r} ({recording.title!r})."
+            ],
+            "unknown_effects": [
+                "Trash retention days are controlled by Channels DVR settings."
+            ],
+            "risk": "elevated",
+            "expires_at": format_utc(datetime.fromtimestamp(now + PLAN_TTL_SECONDS, tz=UTC)),
+            "revision_hash": revision,
+            "approval_required": True,
+            "executable": executable,
+            "blockers": blockers,
+        }
+        await self._persist_plan(
+            store, principal, change.action, plan_id, body, body_hash, result,
+            revision, dup_hash, executable, blockers, now,
+        )
+        return self._decorate(result, principal, Action.TRASH_RECORDING, "prepared")
 
     def _decorate(
         self, result: dict[str, Any], principal: Principal, action: Action, state: str
@@ -274,7 +712,8 @@ class OperationsService:
         exec_blockers = self._execution_status(principal, action)
         out["execution_available"] = bool(result.get("executable")) and not exec_blockers
         out["execution_blockers"] = exec_blockers
-        if result.get("plan_id") and state == "prepared":
+        out["approval_required"] = bool(self._settings.require_cli_approval)
+        if result.get("plan_id") and state == "prepared" and self._settings.require_cli_approval:
             # Same --config / CHANNELS_* as the server is required so state_dir matches.
             out["approval_command"] = (
                 f"channels-dvr-mcp --config <same-config-as-server> approve {result['plan_id']}"
@@ -282,6 +721,12 @@ class OperationsService:
             out["approval_hint"] = (
                 "Run approve with the same configuration file or CHANNELS_* environment the "
                 "MCP server uses (especially state_dir and dvr_url)."
+            )
+        elif result.get("plan_id") and state == "prepared":
+            out.pop("approval_command", None)
+            out["approval_hint"] = (
+                "CLI approval is disabled (require_cli_approval=false). After the operator "
+                "confirms the plan details in chat, call channels_execute_change."
             )
         return out
 
@@ -323,29 +768,42 @@ class OperationsService:
                 failed = True
                 notes.append(f"server preview failed: {exc.code.value}")
         if mode == "unavailable":
-            try:
-                now = datetime.now(UTC).replace(microsecond=0)
-                pairs, meta = await self._guide.fetch_window(
-                    now, now + timedelta(days=7), fresh=True
-                )
-                airings = [
-                    (w, c.Number or c.ChannelID)
-                    for c, w in pairs
-                    if w.SeriesID == change.series_id and (not change.new_only or "New" in w.Tags)
-                ]
-                mode = "local_estimate"
-                complete = meta.complete
-                coverage_start, coverage_end = meta.coverage_start, meta.coverage_end
+            series_id = change.series_id or (
+                body["EQ"].get("SeriesID") if isinstance(body.get("EQ"), dict) else None
+            )
+            if not isinstance(series_id, str) or not series_id:
                 notes.append(
-                    "local_estimate: derived from the next 7 days of guide data; it cannot satisfy "
-                    "the create-pass execution gate."
+                    "local_estimate unavailable without SeriesID; server rule-test preview is "
+                    "required for advanced (non-series) passes."
                 )
-            except ChannelsError as exc:
-                failed = True
-                notes.append(f"guide estimate unavailable: {exc.code.value}")
+            else:
+                try:
+                    now = datetime.now(UTC).replace(microsecond=0)
+                    pairs, meta = await self._guide.fetch_window(
+                        now, now + timedelta(days=7), fresh=True
+                    )
+                    new_only = (
+                        True
+                        if change.series_id is not None and change.new_only is None
+                        else bool(change.new_only)
+                    )
+                    airings = [
+                        (w, c.Number or c.ChannelID)
+                        for c, w in pairs
+                        if w.SeriesID == series_id and (not new_only or "New" in w.Tags)
+                    ]
+                    mode = "local_estimate"
+                    complete = meta.complete
+                    coverage_start, coverage_end = meta.coverage_start, meta.coverage_end
+                    notes.append(
+                        "local_estimate: derived from the next 7 days of guide data; it cannot "
+                        "satisfy the create-pass execution gate."
+                    )
+                except ChannelsError as exc:
+                    failed = True
+                    notes.append(f"guide estimate unavailable: {exc.code.value}")
 
         from ..models.wire import GuideAiringWire  # local import keeps the module header small
-        from ..timeutil import normalize_epoch
 
         samples: list[dict[str, Any]] = []
         times: list[datetime] = []
@@ -463,45 +921,20 @@ class OperationsService:
                 existing = await self.reconcile(existing)
             return self._operation_view(existing)
 
-        if action not in IMPLEMENTED_ACTIONS or plan.action != Action.CREATE_PASS.value:
+        if action not in IMPLEMENTED_ACTIONS:
             raise ChannelsError(ErrorCode.UNSUPPORTED_CAPABILITY, "Action is not implemented.")
         await self._registry.refresh()
-        if not self._registry.is_verified(CAP_CREATE):
+        capability = action_capability(action)
+        if not self._registry.is_verified(capability):
             raise ChannelsError(
                 ErrorCode.UNSUPPORTED_CAPABILITY,
-                "create_pass has no local verification record for this DVR.",
-                details={"capability": CAP_CREATE},
+                f"{action.value} has no local verification record for this DVR.",
+                details={"capability": capability},
             )
 
-        self._check_plan_state(plan)
-        self._check_approval(plan, principal)
+        plan = await self._ensure_approved_for_execute(store, plan, principal)
 
-        # Fresh re-read immediately before dispatch: approval is void if the world changed.
-        fresh, _, _ = await self._passes.fetch(fresh=True)
-        body = plan.body
-        series_id = body["EQ"]["SeriesID"]
-        tags = [body["EQ"]["Tags"]] if "Tags" in body["EQ"] else []
-        fingerprint = criteria_fingerprint(series_id, tags)
-        if any(p.fingerprint == fingerprint and not p.has_unsupported_fields for p in fresh):
-            await store.set_plan_state(plan.id, "expired", ("approved",))
-            raise ChannelsError(
-                ErrorCode.STALE_PLAN,
-                "An identical pass now exists; approval is void.",
-                details={"reason": "duplicate_created"},
-            )
-        if (
-            self._dup_hash(self._dup_scope(fresh, series_id)) != plan.dup_hash
-            or self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash
-        ):
-            await store.set_plan_state(plan.id, "expired", ("approved",))
-            raise ChannelsError(
-                ErrorCode.STALE_PLAN,
-                "Passes or verification changed since approval; prepare a new plan.",
-                details={"reason": "state_changed"},
-            )
-
-        pre_ids = sorted(p.id for p in fresh if p.id)
-        pre_fp_count = sum(1 for p in fresh if p.fingerprint == fingerprint)
+        initial_result = await self._preflight_for_execute(store, plan, action)
         operation_id = str(uuid.uuid4())
         outcome, op = await store.begin_execution(
             plan_id=plan.id,
@@ -511,11 +944,7 @@ class OperationsService:
             operation_id=operation_id,
             action=plan.action,
             dvr_fingerprint=self._registry.fingerprint,
-            initial_result={
-                "pre_pass_ids": pre_ids,
-                "pre_fingerprint_count": pre_fp_count,
-                "fingerprint": fingerprint,
-            },
+            initial_result=initial_result,
         )
         if outcome == "replay" and op is not None:
             return self._operation_view(op)
@@ -545,20 +974,12 @@ class OperationsService:
             action=plan.action,
         )
         log_event(_log, "execute_dispatch", action=plan.action, operation_id=op.id)
-        return await self._dispatch_create(store, principal, plan, op, body, fingerprint)
+        return await self._dispatch(store, principal, plan, op, action)
 
-    def _check_plan_state(self, plan: PlanRow) -> None:
-        if plan.state == "prepared":
-            raise ChannelsError(
-                ErrorCode.APPROVAL_REQUIRED,
-                "The operator has not approved this plan. Ask the operator to run the approve "
-                "command shown in the plan.",
-                details={
-                    "approval_command": (
-                        f"channels-dvr-mcp --config <same-config-as-server> approve {plan.id}"
-                    )
-                },
-            )
+    async def _ensure_approved_for_execute(
+        self, store: StateStore, plan: PlanRow, principal: Principal
+    ) -> PlanRow:
+        """Require CLI approval, or stamp a local trusted approval when configured."""
         if plan.state in ("expired", "rejected", "consumed"):
             raise ChannelsError(
                 ErrorCode.PLAN_EXPIRED,
@@ -569,8 +990,42 @@ class OperationsService:
                 }[plan.state],
                 details={"state": plan.state},
             )
-
-    def _check_approval(self, plan: PlanRow, principal: Principal) -> None:
+        if plan.state == "prepared":
+            if self._settings.require_cli_approval:
+                raise ChannelsError(
+                    ErrorCode.APPROVAL_REQUIRED,
+                    "The operator has not approved this plan. Ask the operator to run the approve "
+                    "command shown in the plan.",
+                    details={
+                        "approval_command": (
+                            f"channels-dvr-mcp --config <same-config-as-server> approve {plan.id}"
+                        )
+                    },
+                )
+            if not plan.executable:
+                raise ChannelsError(
+                    ErrorCode.UNSUPPORTED_CAPABILITY,
+                    "The plan is not executable: " + ", ".join(plan.blockers),
+                    details={"blockers": plan.blockers},
+                )
+            approval = {
+                "principal": principal.key,
+                "dvr_fingerprint": self._registry.fingerprint,
+                "action": plan.action,
+                "body_hash": plan.body_hash,
+                "revision_hash": plan.revision_hash,
+                "approver": f"trusted-stdio:{principal.key}",
+                "approved_at": format_utc(datetime.now(UTC)),
+                "mode": "require_cli_approval=false",
+            }
+            if not await store.approve_plan(plan.id, approval["approver"], approval):
+                raise ChannelsError(
+                    ErrorCode.PLAN_EXPIRED, "The plan changed or expired before execution."
+                )
+            refreshed = await store.get_plan(plan.id)
+            if refreshed is None:
+                raise ChannelsError(ErrorCode.NOT_FOUND, "No such plan.")
+            plan = refreshed
         approval = plan.approval or {}
         valid = (
             plan.state == "approved"
@@ -584,15 +1039,155 @@ class OperationsService:
             raise ChannelsError(
                 ErrorCode.APPROVAL_REQUIRED, "The recorded approval does not match this plan."
             )
+        return plan
 
-    async def _dispatch_create(
+    def _invalidate_after(self, action: Action) -> None:
+        if action in (Action.CREATE_PASS, Action.UPDATE_PASS, Action.DELETE_PASS):
+            self._passes.invalidate()
+        if action in (Action.SCHEDULE_AIRING, Action.CANCEL_JOB, Action.TRASH_RECORDING):
+            self._library.invalidate()
+
+    async def _expire_stale(self, store: StateStore, plan: PlanRow, message: str, reason: str) -> None:
+        await store.set_plan_state(plan.id, "expired", ("approved",))
+        raise ChannelsError(ErrorCode.STALE_PLAN, message, details={"reason": reason})
+
+    async def _preflight_for_execute(
+        self, store: StateStore, plan: PlanRow, action: Action
+    ) -> dict[str, Any]:
+        """Fresh re-read immediately before dispatch: approval is void if the world changed."""
+        body = plan.body
+        if action is Action.CREATE_PASS:
+            fresh, _, _ = await self._passes.fetch(fresh=True)
+            eq = body.get("EQ") if isinstance(body.get("EQ"), dict) else {}
+            series_id = eq.get("SeriesID") if isinstance(eq.get("SeriesID"), str) else None
+            fingerprint = fingerprint_from_rule_body(body)
+            if any(p.fingerprint == fingerprint and not p.has_unsupported_fields for p in fresh):
+                await self._expire_stale(
+                    store, plan, "An identical pass now exists; approval is void.", "duplicate_created"
+                )
+            if (
+                self._dup_hash(self._dup_scope(fresh, series_id)) != plan.dup_hash
+                or self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash
+            ):
+                await self._expire_stale(
+                    store,
+                    plan,
+                    "Passes or verification changed since approval; prepare a new plan.",
+                    "state_changed",
+                )
+            return {
+                "pre_pass_ids": sorted(p.id for p in fresh if p.id),
+                "pre_fingerprint_count": sum(1 for p in fresh if p.fingerprint == fingerprint),
+                "fingerprint": fingerprint,
+            }
+
+        if action is Action.UPDATE_PASS:
+            pass_id = str(body.get("pass_id") or "")
+            try:
+                raw = await self._private.get_rule(pass_id)
+            except ChannelsError as exc:
+                if exc.code is ErrorCode.NOT_FOUND:
+                    await self._expire_stale(store, plan, "Pass no longer exists.", "missing")
+                raise
+            if raw is None or raw.id is None:
+                await self._expire_stale(store, plan, "Pass no longer exists.", "missing")
+            assert raw is not None
+            if _sha(raw.revision_hash) != plan.dup_hash:
+                await self._expire_stale(
+                    store, plan, "Pass revision changed; prepare a new plan.", "revision_mismatch"
+                )
+            if self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash:
+                await self._expire_stale(
+                    store, plan, "Verification changed since approval; prepare a new plan.", "state_changed"
+                )
+            return {"pass_id": pass_id, "pre_revision": raw.revision_hash}
+
+        if action is Action.DELETE_PASS:
+            pass_id = str(body.get("pass_id") or "")
+            passes, _, _ = await self._passes.fetch(fresh=True)
+            raw = next((p for p in passes if p.id == pass_id), None)
+            if raw is None:
+                await self._expire_stale(store, plan, "Pass no longer exists.", "missing")
+            assert raw is not None
+            if raw.revision_hash != body.get("expected_revision"):
+                await self._expire_stale(
+                    store, plan, "Pass revision changed; prepare a new plan.", "revision_mismatch"
+                )
+            if self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash:
+                await self._expire_stale(
+                    store, plan, "Verification changed since approval; prepare a new plan.", "state_changed"
+                )
+            return {"pass_id": pass_id, "pre_revision": raw.revision_hash}
+
+        if action is Action.SCHEDULE_AIRING:
+            airing_ref = str(body.get("airing_ref") or "")
+            channel, wire, airing = await self._guide.resolve_airing_ref(airing_ref)
+            if channel is None or wire.Time is None:
+                await self._expire_stale(
+                    store, plan, "airing_ref could not be resolved; prepare a new plan.", "airing_missing"
+                )
+            if _sha(airing_ref) != plan.dup_hash:
+                await self._expire_stale(
+                    store, plan, "Plan airing_ref mismatch; prepare a new plan.", "state_changed"
+                )
+            if self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash:
+                await self._expire_stale(
+                    store, plan, "Verification changed since approval; prepare a new plan.", "state_changed"
+                )
+            return {
+                "airing_ref": airing_ref,
+                "program_id": airing.program_id,
+                "start_at": airing.start_at,
+                "channel": channel,
+            }
+
+        if action is Action.CANCEL_JOB:
+            job_id = str(body.get("job_id") or "")
+            jobs, _ = await self._library.all_jobs()
+            job = next((j for j in jobs if j.id == job_id), None)
+            if job is None:
+                await self._expire_stale(store, plan, "Job no longer exists.", "missing")
+            assert job is not None
+            if job.revision_hash != body.get("expected_revision"):
+                await self._expire_stale(
+                    store, plan, "Job revision changed; prepare a new plan.", "revision_mismatch"
+                )
+            if self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash:
+                await self._expire_stale(
+                    store, plan, "Verification changed since approval; prepare a new plan.", "state_changed"
+                )
+            return {"job_id": job_id, "pre_revision": job.revision_hash}
+
+        if action is Action.TRASH_RECORDING:
+            kind = str(body.get("kind") or "")
+            recording_id = str(body.get("recording_id") or "")
+            recording, _ = await self._library.get_recording(kind, recording_id)
+            if recording.revision_hash != body.get("expected_revision"):
+                await self._expire_stale(
+                    store, plan, "Recording revision changed; prepare a new plan.", "revision_mismatch"
+                )
+            if recording.locked is not False:
+                await self._expire_stale(
+                    store,
+                    plan,
+                    "Recording is locked or lock state is unknown; refuse trash.",
+                    "locked",
+                )
+            if self._plan_revision(plan.body_hash, plan.dup_hash) != plan.revision_hash:
+                await self._expire_stale(
+                    store, plan, "Verification changed since approval; prepare a new plan.", "state_changed"
+                )
+            return {"kind": kind, "recording_id": recording_id, "pre_revision": recording.revision_hash}
+
+        raise ChannelsError(ErrorCode.UNSUPPORTED_CAPABILITY, "Action is not implemented.")
+
+    async def _dispatch(
         self,
         store: StateStore,
         principal: Principal,
         plan: PlanRow,
         op: OperationRow,
-        body: dict[str, Any],
-        fingerprint: str,
+        action: Action,
     ) -> dict[str, Any]:
         context = dict(op.result or {})
         grant = WriteGrant(plan.action, plan.id)
@@ -600,43 +1195,52 @@ class OperationsService:
         extra: dict[str, Any] = {}
         try:
             try:
-                await self._private.create_rule(body, grant)
+                if action is Action.CREATE_PASS:
+                    body = {k: v for k, v in plan.body.items() if k != "pass_id"}
+                    await self._private.create_rule(body, grant)
+                elif action is Action.UPDATE_PASS:
+                    pass_id = str(plan.body.get("pass_id") or "")
+                    body = {k: v for k, v in plan.body.items() if k != "pass_id"}
+                    await self._private.update_rule(pass_id, body, grant)
+                elif action is Action.DELETE_PASS:
+                    await self._private.delete_rule(str(plan.body.get("pass_id") or ""), grant)
+                elif action is Action.SCHEDULE_AIRING:
+                    body = {k: v for k, v in plan.body.items() if k != "airing_ref"}
+                    await self._private.create_job(body, grant)
+                elif action is Action.CANCEL_JOB:
+                    await self._private.delete_job(str(plan.body.get("job_id") or ""), grant)
+                elif action is Action.TRASH_RECORDING:
+                    await self._private.delete_file(str(plan.body.get("recording_id") or ""), grant)
+                else:
+                    raise ChannelsError(ErrorCode.UNSUPPORTED_CAPABILITY, "Action is not implemented.")
             except OutcomeUnknownError as exc:
+                self._invalidate_after(action)
                 extra["message"] = exc.message
             except ChannelsError as exc:
-                # Definite pre-send / rejection failures: create never applied.
                 state = "failed"
                 extra = {"error": {"code": exc.code.value, "message": exc.message}}
             else:
-                # Create was dispatched; postcondition failures must stay unknown, never leave
-                # the journal stuck in ``executing`` (that blocks all further writes).
+                self._invalidate_after(action)
                 try:
-                    found = await self._find_created(context)
+                    post = await self._postcondition(action, plan, context)
                 except ChannelsError as exc:
                     extra = {
                         "message": (
-                            "Create was sent but the postcondition re-read failed; "
+                            "Write was sent but the postcondition re-read failed; "
                             f"outcome unknown ({exc.code.value})."
                         )
                     }
                 else:
-                    if found is not None:
-                        state = "succeeded"
-                        extra = {
-                            "resulting_pass": to_pass(found[0]).model_dump(mode="json"),
-                            "evidence": {
-                                "verified_by_reread": True,
-                                "matching_new_passes": found[1],
-                            },
-                        }
-                    else:
+                    if post is None:
                         extra = {
                             "message": (
-                                "The DVR accepted the request but the new pass was not found on "
-                                "re-read; outcome unknown."
+                                "The DVR accepted the request but the expected postcondition was "
+                                "not observed on re-read; outcome unknown."
                             )
                         }
-            self._passes.invalidate()
+                    else:
+                        state = "succeeded"
+                        extra = post
             result = {**context, **extra}
             await asyncio.shield(store.finish_operation(op.id, state, result))
         except asyncio.CancelledError:
@@ -659,6 +1263,89 @@ class OperationsService:
                 "OUTCOME_UNKNOWN: do not resubmit. Use channels_get_operation to reconcile."
             )
         return view
+
+    async def _postcondition(
+        self, action: Action, plan: PlanRow, context: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        if action is Action.CREATE_PASS:
+            found = await self._find_created(context)
+            if found is None:
+                return None
+            return {
+                "resulting_pass": to_pass(found[0]).model_dump(mode="json"),
+                "evidence": {"verified_by_reread": True, "matching_new_passes": found[1]},
+            }
+
+        if action is Action.UPDATE_PASS:
+            pass_id = str(context.get("pass_id") or plan.body.get("pass_id") or "")
+            try:
+                raw = await self._private.get_rule(pass_id)
+            except ChannelsError as exc:
+                if exc.code is ErrorCode.NOT_FOUND:
+                    return None
+                raise
+            if raw is None:
+                return None
+            if raw.revision_hash == context.get("pre_revision"):
+                return None
+            return {
+                "resulting_pass": to_pass(raw).model_dump(mode="json"),
+                "evidence": {"verified_by_reread": True},
+            }
+
+        if action is Action.DELETE_PASS:
+            pass_id = str(context.get("pass_id") or plan.body.get("pass_id") or "")
+            passes, _, _ = await self._passes.fetch(fresh=True)
+            if any(p.id == pass_id for p in passes):
+                return None
+            return {"evidence": {"verified_by_reread": True, "pass_absent": True}}
+
+        if action is Action.SCHEDULE_AIRING:
+            program_id = context.get("program_id")
+            jobs, _ = await self._library.all_jobs()
+            match = next(
+                (
+                    j
+                    for j in jobs
+                    if program_id and j.program_id == program_id and j.start_at == context.get("start_at")
+                ),
+                None,
+            )
+            if match is None and program_id:
+                match = next((j for j in jobs if j.program_id == program_id), None)
+            if match is None:
+                return None
+            return {
+                "resulting_job": match.model_dump(mode="json"),
+                "evidence": {"verified_by_reread": True},
+            }
+
+        if action is Action.CANCEL_JOB:
+            job_id = str(context.get("job_id") or plan.body.get("job_id") or "")
+            jobs, _ = await self._library.all_jobs()
+            job = next((j for j in jobs if j.id == job_id), None)
+            if job is not None and not job.skipped:
+                return None
+            return {
+                "evidence": {
+                    "verified_by_reread": True,
+                    "job_absent": job is None,
+                    "job_skipped": bool(job and job.skipped),
+                }
+            }
+
+        if action is Action.TRASH_RECORDING:
+            kind = str(context.get("kind") or plan.body.get("kind") or "")
+            recording_id = str(context.get("recording_id") or plan.body.get("recording_id") or "")
+            try:
+                await self._library.get_recording(kind, recording_id)
+            except ChannelsError as exc:
+                if exc.code is ErrorCode.NOT_FOUND:
+                    return {"evidence": {"verified_by_reread": True, "recording_absent": True}}
+                raise
+            return None
+
+        return None
 
     async def _find_created(self, context: dict[str, Any]) -> tuple[RawPass, int] | None:
         """Postcondition: a pass with the planned criteria that did not exist before dispatch."""

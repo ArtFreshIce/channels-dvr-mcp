@@ -20,18 +20,37 @@ from ..state.database import StateStore, VerificationRow
 
 ADAPTER_VERSION = __version__
 
-IMPLEMENTED_ACTIONS = frozenset({Action.CREATE_PASS})
-
-_DISCOVERY_REASONS = {
-    Action.UPDATE_PASS: "Pass update is unverified (evidence H): method, path and body are unknown.",
-    Action.DELETE_PASS: "Pass deletion is unverified (evidence H) and may cancel future recordings.",
-    Action.SCHEDULE_AIRING: "No schedule-one-airing endpoint is evidenced (H).",
-    Action.CANCEL_JOB: "No job-cancel endpoint is evidenced (H); cancelling a recording is destructive.",
-    Action.TRASH_RECORDING: "File-delete semantics (trash vs permanent) are unverified.",
-}
+IMPLEMENTED_ACTIONS = frozenset(
+    {
+        Action.CREATE_PASS,
+        Action.UPDATE_PASS,
+        Action.DELETE_PASS,
+        Action.SCHEDULE_AIRING,
+        Action.CANCEL_JOB,
+        Action.TRASH_RECORDING,
+    }
+)
 
 CAP_PREVIEW = "preview"
 CAP_CREATE = "create_pass"
+CAP_UPDATE = "update_pass"
+CAP_DELETE = "delete_pass"
+CAP_SCHEDULE = "schedule_airing"
+CAP_CANCEL = "cancel_job"
+CAP_TRASH = "trash_recording"
+
+ACTION_CAPABILITY = {
+    Action.CREATE_PASS: CAP_CREATE,
+    Action.UPDATE_PASS: CAP_UPDATE,
+    Action.DELETE_PASS: CAP_DELETE,
+    Action.SCHEDULE_AIRING: CAP_SCHEDULE,
+    Action.CANCEL_JOB: CAP_CANCEL,
+    Action.TRASH_RECORDING: CAP_TRASH,
+}
+
+
+def action_capability(action: Action) -> str:
+    return ACTION_CAPABILITY[action]
 
 
 def load_manifest() -> dict[str, Any]:
@@ -73,8 +92,6 @@ class CapabilityRegistry:
         self._records: list[VerificationRow] = []
         self._manifest = load_manifest()
 
-    # -- verification records -------------------------------------------------------------
-
     async def refresh(self) -> None:
         """Re-read local verification records (the operator CLI writes them out-of-process)."""
         if self._store is not None:
@@ -96,7 +113,7 @@ class CapabilityRegistry:
                 continue
             current = self.current_build
             if rec.build is not None and current is not None and rec.build != current:
-                continue  # the DVR was upgraded since verification
+                continue
             valid.append(rec)
         return valid
 
@@ -119,8 +136,6 @@ class CapabilityRegistry:
     def verification_level(self) -> str:
         return "local" if self._valid_records() else "none"
 
-    # -- reporting -----------------------------------------------------------------------
-
     def private_reads_enabled(self) -> bool:
         return self._settings.private_api_profile is not None
 
@@ -129,6 +144,7 @@ class CapabilityRegistry:
         return {
             "writes_enabled": s.enable_writes,
             "destructive_enabled": s.enable_destructive,
+            "require_cli_approval": s.require_cli_approval,
             "allowed_actions": sorted(a.value for a in s.allowed_actions),
             "state_configured": s.state_dir is not None,
         }
@@ -136,13 +152,35 @@ class CapabilityRegistry:
     def action_blockers(self, action: Action) -> list[str]:
         """Reasons an action cannot currently be *planned* (not policy for execution)."""
         if action not in IMPLEMENTED_ACTIONS:
-            return [_DISCOVERY_REASONS.get(action, "Action is not implemented.")]
+            return [f"Action {action.value} is not implemented."]
         blockers: list[str] = []
         if self._settings.private_api_profile is None:
             blockers.append("private_api_profile is not configured")
         if self._store is None:
             blockers.append("state_dir is not configured")
         return blockers
+
+    def _action_item(self, action: Action, evidence: str = "C") -> CapabilityItem:
+        cap = action_capability(action)
+        reasons = self.action_blockers(action)
+        if not self.is_verified(cap):
+            reasons.append(
+                "no local verification record: run `channels-dvr-mcp verify --exercise-create`"
+            )
+        if not self._settings.enable_writes:
+            reasons.append("writes are disabled (enable_writes=false)")
+        elif action not in self._settings.allowed_actions:
+            reasons.append(f"{action.value} is not in allowed_actions")
+        from ..config import DESTRUCTIVE_ACTIONS
+
+        if action in DESTRUCTIVE_ACTIONS and not self._settings.enable_destructive:
+            reasons.append("destructive actions are disabled (enable_destructive=false)")
+        return CapabilityItem(
+            action.value,
+            "blocked" if reasons else "available",
+            evidence,
+            "; ".join(reasons) or None,
+        )
 
     def capability_items(self) -> list[CapabilityItem]:
         profile = self._settings.private_api_profile
@@ -151,7 +189,7 @@ class CapabilityRegistry:
             CapabilityItem("jobs_read", "available", "D"),
         ]
         no_profile = None if profile else "private_api_profile is not configured"
-        for key in ("passes_read", "guide", "duplicate_history"):
+        for key in ("passes_read", "guide", "duplicate_history", "pass_matches"):
             items.append(
                 CapabilityItem(key, "unsupported" if no_profile else "available", "C", no_profile)
             )
@@ -165,29 +203,8 @@ class CapabilityRegistry:
                 CAP_PREVIEW, "blocked" if preview_reason else "available", "C", preview_reason
             )
         )
-        create_reasons = self.action_blockers(Action.CREATE_PASS)
-        if not self.is_verified(CAP_CREATE):
-            create_reasons.append(
-                "no local create verification record: run `channels-dvr-mcp verify --exercise-create`"
-            )
-        if not self._settings.enable_writes:
-            create_reasons.append("writes are disabled (enable_writes=false)")
-        elif Action.CREATE_PASS not in self._settings.allowed_actions:
-            create_reasons.append("create_pass is not in allowed_actions")
-        items.append(
-            CapabilityItem(
-                CAP_CREATE,
-                "blocked" if create_reasons else "available",
-                "C",
-                "; ".join(create_reasons) or None,
-            )
-        )
         for action in Action:
-            if action in IMPLEMENTED_ACTIONS:
-                continue
-            items.append(
-                CapabilityItem(action.value, "unsupported", "H", _DISCOVERY_REASONS[action])
-            )
+            items.append(self._action_item(action))
         return items
 
     def report(self) -> dict[str, Any]:

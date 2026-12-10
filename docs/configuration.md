@@ -24,8 +24,9 @@ TOML keys are the environment names without the `CHANNELS_` prefix, lower-cased 
 | Setting | Default | Notes |
 | --- | --- | --- |
 | `enable_writes` | `false` | Master write switch |
-| `enable_destructive` | `false` | Requires writes; unused while destructive actions are unregistered |
-| `allowed_actions` | empty | Explicit enum list, e.g. `create_pass` |
+| `enable_destructive` | `false` | Requires writes; needed for `delete_pass` / `cancel_job` / `trash_recording` |
+| `require_cli_approval` | `true` | When `false` (stdio + writes only), prepared plans can execute after chat confirmation — no Terminal `approve` step |
+| `allowed_actions` | empty | Explicit enum list, e.g. `create_pass,update_pass,delete_pass` |
 | `private_api_profile` | unset | Must be `community-2026-12` when using private APIs / writes |
 
 ## HTTP / OIDC

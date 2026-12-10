@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -17,6 +19,11 @@ from ..models.domain import Job, Recording, RecordingDetail, Show
 from ..models.wire import JobWire, RecordingWire, ShowWire
 from ..text import clean_list, clean_text, fold, normalize_query
 from ..timeutil import format_local, format_utc, load_zone, normalize_epoch, parse_rfc3339
+
+
+def _revision(*parts: Any) -> str:
+    blob = json.dumps(parts, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:32]
 
 LIBRARY_TTL = 30.0
 JOBS_TTL = 10.0
@@ -36,6 +43,7 @@ def to_show(wire: ShowWire, warnings: list[str]) -> Show:
 
 def to_recording(kind: str, wire: RecordingWire, warnings: list[str]) -> RecordingDetail:
     summary = clean_text(wire.full_summary or wire.summary, 2000)
+    locked = wire.locked if kind == "episode" else None
     return RecordingDetail(
         id=wire.id,
         kind=kind,
@@ -48,10 +56,11 @@ def to_recording(kind: str, wire: RecordingWire, warnings: list[str]) -> Recordi
         watched=wire.watched,
         completed=wire.completed,
         # The movie page documents no `locked`: it stays null (unknown), never false.
-        locked=wire.locked if kind == "episode" else None,
+        locked=locked,
         corrupted=wire.corrupted,
         recorded_at=format_utc(normalize_epoch(kind, "created_at", wire.created_at, warnings)),
         updated_at=format_utc(normalize_epoch(kind, "updated_at", wire.updated_at, warnings)),
+        revision_hash=_revision(wire.id, wire.updated_at, locked, wire.watched, wire.completed),
         summary=summary,
         genres=clean_list(wire.genres, 20, 100),
         tags=clean_list(wire.tags, 30, 100),
@@ -80,6 +89,7 @@ def to_job(wire: JobWire, zone: ZoneInfo | None, warnings: list[str]) -> Job:
         failed=wire.failed,
         error_summary=clean_text(wire.error, 300),
         program_id=wire.item.program_id if wire.item else None,
+        revision_hash=_revision(wire.id, wire.updated_at, wire.skipped, wire.failed, wire.start_time),
     )
 
 
@@ -105,6 +115,9 @@ class LibraryService:
         self._pager = pager
         self._clock = clock
 
+    def invalidate(self) -> None:
+        self._cache.invalidate_prefix("lib:")
+
     # -- cached fetch helpers ------------------------------------------------------------
 
     async def _cached(self, key: str, ttl: float, fetch: Any) -> tuple[Fetched[Any], str]:
@@ -114,9 +127,6 @@ class LibraryService:
 
         value, _ = await self._cache.get_or_load(key, ttl, loader)
         return cast("tuple[Fetched[Any], str]", value)
-
-    def invalidate(self) -> None:
-        self._cache.invalidate_prefix("lib:")
 
     async def all_recordings(self) -> tuple[list[RecordingDetail], list[str], int, str]:
         """Episodes (source=recordings) and movies as normalized details.

@@ -203,6 +203,38 @@ def register_read_tools(mcp: FastMCP, app: App) -> None:
         return await run_tool(app, "channels_list_passes", handler)
 
     @mcp.tool(
+        name="channels_list_pass_matches",
+        description=(
+            "List guide airings that match an existing pass (POST /dvr/rules/test). Requires the "
+            "private API profile and a local verification record that unlocks preview. Matches are "
+            "not a promise that Channels will schedule or record every airing. Pass the pass id "
+            "from channels_list_passes." + UNTRUSTED
+        ),
+        annotations=READ_ONLY,
+        output_schema=envelope_schema(GENERIC_OBJECT),
+    )
+    async def channels_list_pass_matches(pass_id: Id) -> ToolResult:
+        async def handler(_: Principal) -> tuple[Any, Any]:
+            _require_profile(app)
+            await app.registry.refresh()
+            if not app.registry.preview_enabled():
+                raise ChannelsError(
+                    ErrorCode.UNSUPPORTED_CAPABILITY,
+                    "Pass matches need a local verification record for preview "
+                    "(run `channels-dvr-mcp verify`).",
+                    details={"capability": "preview"},
+                )
+            result = await app.passes.list_matches(pass_id)
+            return result, build_meta(
+                complete=bool(result.get("complete")),
+                coverage_start=result.get("coverage_start"),
+                coverage_end=result.get("coverage_end"),
+                warnings=[],
+            )
+
+        return await run_tool(app, "channels_list_pass_matches", handler, deadline=GUIDE_DEADLINE)
+
+    @mcp.tool(
         name="channels_search_guide",
         description=(
             "Search upcoming guide airings by literal text over title, episode title, summary "

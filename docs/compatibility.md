@@ -1,15 +1,17 @@
 # Compatibility matrix
 
-Honest status as of **0.1.0**.
+Honest status as of **0.3.0**.
 
 | Surface | Evidence | Synthetic fake DVR | Project-verified live build | Locally verifiable |
 | --- | --- | --- | --- | --- |
 | `/api/v1/shows|episodes|movies|jobs` | D (vendor docs) | Yes | No | Yes |
 | `/dvr/rules`, `/dvr/programs` | C | Yes (fake shapes) | No | Yes (`verify`) |
 | `/devices/ANY/guide` | C | Yes | No | Yes |
-| `POST /dvr/rules/test` | C | Yes | No | Yes (non-mutation check) |
+| `POST /dvr/rules/test` | C | Yes | No | Yes (non-mutation check / pass matches) |
 | `POST /dvr/rules/new` | C | Yes | No | Yes (`--exercise-create`) |
-| Pass update/delete, cancel, trash, schedule-one | H / unverified | N/A | No | No — unregistered |
+| `PUT/DELETE /dvr/rules/{id}` | C | Yes | No | Yes (create exercise unlocks) |
+| `POST /dvr/jobs/new`, `DELETE /dvr/jobs/{id}` | C | Yes | No | Yes (create exercise unlocks) |
+| `DELETE /dvr/files/{id}` (trash) | C | Yes | No | Yes (create exercise unlocks; refuse locked) |
 | `GET /status` build string | H | Optional | No | Best-effort only |
 
 ## How to read this

@@ -32,18 +32,20 @@ Private guide access requires `private_api_profile = "community-2026-12"`.
 
 `channels_check_duplicates` needs at least `program_id` or `title`. Matches are `exact`, `possible`, or `unknown`. This is advisory; Channels still owns scheduling rules.
 
-## Create a series pass (write path)
+## Create a pass (write path)
 
 Writes are off by default. Enabling them is intentional and multi-gated.
 
 1. Operator config: `enable_writes = true`, `private_api_profile`, `state_dir`, and `allowed_actions = ["create_pass"]`.
-2. Operator runs `channels-dvr-mcp verify --series-id <GUIDE_SERIES_ID>` (and optionally `--exercise-create` on a **test** DVR).
-3. Model calls `channels_search_guide`, chooses an exact guide `series_id` (never invent from a library show id).
-4. Model calls `channels_prepare_change` with `action=create_pass`.
-5. Operator runs (with the **same** `--config` / `CHANNELS_*` as the server)
-   `channels-dvr-mcp --config … plans`, `show <plan_id>`, then `approve <plan_id>` on a TTY.
-6. Model polls `channels_get_plan` until `approved`, then `channels_execute_change` with a fresh UUID idempotency key.
-7. Confirm with `channels_list_passes` / `channels_get_operation`.
+2. Operator runs `channels-dvr-mcp verify --series-id <GUIDE_SERIES_ID>` (and optionally `--exercise-create` on a **test** DVR). Re-run after upgrading the adapter.
+3. For a **series** pass: model calls `channels_search_guide`, chooses an exact guide `series_id` (never invent from a library show id), then `channels_prepare_change` with `action=create_pass` and `series_id`.
+4. For an **advanced** pass (person/keyword/etc.): `channels_prepare_change` with `match` (for example `match.eq.Cast` or `match.in.Summary`) and optional retention (`keep_num`, `keep_only`, `limit`, `rerecord`).
+5. **Default (CLI approval):** operator runs (same `--config` as the server)
+   `channels-dvr-mcp --config … approve <plan_id>` on a TTY, then the model calls
+   `channels_execute_change`.
+   **Trusted local stdio:** set `require_cli_approval = false`. The model shows plan details in
+   chat; after you confirm, it calls `channels_execute_change` with no Terminal step.
+6. Confirm with `channels_list_passes` / `channels_get_operation`.
 
 If preparation reports `executable=false`, read the blockers — do not invent workarounds.
 
@@ -51,6 +53,14 @@ If preparation reports `executable=false`, read the blockers — do not invent w
 
 Never retry with a new idempotency key hoping to “finish” the create. Use `channels_get_operation`, then the operator `resolve` CLI after inspecting the DVR UI if needed.
 
-## What you cannot do in 0.1.0
+## Other write actions (0.3.0)
 
-Update/delete passes, schedule a single airing, cancel a job, or trash a recording. Those actions exist in the prepare schema as reserved names but return `UNSUPPORTED_CAPABILITY`.
+After `verify --exercise-create`, the same prepare → approve → execute flow supports:
+
+- `update_pass` — patch name/padding/pause/criteria/retention/`image_url` (needs `expected_revision`)
+- `delete_pass` — remove a pass (destructive confirmation phrase)
+- `schedule_airing` — one-shot job from a guide `airing_ref`
+- `cancel_job` — cancel a scheduled job (destructive)
+- `trash_recording` — move an unlocked episode to Channels Trash (destructive; movies refused while lock is unknown)
+
+Use `channels_list_pass_matches` with a pass id to see guide matches for an existing pass (requires verified preview).
