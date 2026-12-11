@@ -1,6 +1,6 @@
 # Channels DVR MCP — implementation design
 
-Version: 0.3 (implementation-aligned) · Research date: December 6, 2026 (America/New_York) · Review log: §16–§17
+Design document version: 0.3 · Research date: December 6, 2026 (America/New_York) · Review log: §16–§17
 
 Status: implementable and implementation-aligned through `0.4.0` (reads, preview/create, update/delete/schedule/cancel/trash, pass matches, in-chat `channels_setup`, trusted-stdio chat approval). The `v0.4.0` tag did not publish a GHCR image or a PyPI package. Community-evidenced private mutations stay gated by `channels_setup` or local `verify`; the manifest still has no project-verified live build. Compatibility claims are limited to the synthetic fake DVR and whatever an operator verifies locally (§11.1). This document specifies a project, not a certified security product.
 
