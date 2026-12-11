@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "adapter_version": "0.3.0",
+  "adapter_version": "0.4.0",
   "evidence_levels": {
     "D": "documented by the vendor; not runtime-verified",
     "C": "community evidenced; unstable contract",
@@ -25,7 +25,7 @@
         "trash_recording"
       ],
       "verified_builds": [],
-      "verification": "Project verification is empty. Operators attest to their own DVR with `channels-dvr-mcp verify` (docs/security.md)."
+      "verification": "Project verification is empty. The first chat runs channels_setup against the operator's own DVR (docs/security.md)."
     }
   },
   "unregistered_actions": {},

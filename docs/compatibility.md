@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Honest status as of **0.3.0**.
+Honest status as of **0.4.0**.
 
 | Surface | Evidence | Synthetic fake DVR | Project-verified live build | Locally verifiable |
 | --- | --- | --- | --- | --- |

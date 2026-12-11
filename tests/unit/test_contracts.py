@@ -77,6 +77,16 @@ def test_actions_are_either_implemented_or_declared_unregistered() -> None:
     assert unregistered == all_actions - implemented
 
 
+def test_state_package_is_not_excluded_from_builds() -> None:
+    """A bare ``state`` ignore also matches the Python package and drops it from the wheel."""
+    gitignore = (ROOT / ".gitignore").read_text().splitlines()
+    dockerignore = (ROOT / ".dockerignore").read_text().splitlines()
+    assert "state/" not in gitignore
+    assert "state" not in dockerignore
+    assert "/state/" in gitignore
+    assert "/state" in dockerignore
+
+
 def test_versions_are_consistent() -> None:
     assert ADAPTER_VERSION == __version__ == load_manifest()["adapter_version"]
     pyproject = (ROOT / "pyproject.toml").read_text()

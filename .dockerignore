@@ -7,7 +7,7 @@
 .hypothesis
 .coverage
 htmlcov
-state
+/state
 .state
 docs
 tests

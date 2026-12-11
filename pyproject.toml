@@ -83,6 +83,8 @@ include = [
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/channels_dvr_mcp/contracts/manifest.json" = "channels_dvr_mcp/contracts/manifest.json"
+"src/channels_dvr_mcp/state/__init__.py" = "channels_dvr_mcp/state/__init__.py"
+"src/channels_dvr_mcp/state/database.py" = "channels_dvr_mcp/state/database.py"
 
 [tool.ruff]
 line-length = 100

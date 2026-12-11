@@ -24,7 +24,7 @@ config.dev.toml
 config.local.toml
 *.pem
 *.key
-state/
+/state/
 .state/
 .channels-mcp/
 

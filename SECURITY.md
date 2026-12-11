@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.3.x | Yes |
-| 0.2.x | Security fixes for 90 days after 0.3.0 when capacity allows |
-| < 0.2 | No |
+| 0.4.x | Yes |
+| 0.3.x | Security fixes for 90 days after 0.4.0 when capacity allows |
+| < 0.3 | No |
 
 Security fixes are provided for the latest minor release line. Prior minors may
 receive security fixes for at least 90 days when maintainer capacity allows; the

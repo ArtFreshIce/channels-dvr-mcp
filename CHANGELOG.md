@@ -9,7 +9,7 @@ Public MCP tool names and input schemas are API contracts. Additive optional
 fields may appear in a minor release; renamed tools, changed IDs, newly required
 parameters, or changed destructive semantics require a major release after 1.0.
 
-## [Unreleased]
+## [0.4.0] — 2026-12-10
 
 ### Changed
 
@@ -19,6 +19,10 @@ parameters, or changed destructive semantics require a major release after 1.0.
   can reschedule jobs before the HTTP response is sent.
 - Setup, health, and write errors say what failed, what still works, and that a later change is
   not blocked. A missing plan for an unknown save is closed as failed instead of freezing updates.
+- The published wheel and container image include the `state` package. A `state/` ignore rule had
+  been matching that Python package and leaving `channels-dvr-mcp` unable to start.
+- Upgrading from 0.3.0 changes the adapter version. Run `channels_setup` again in chat. The
+  previous check does not carry over.
 
 ### Added
 
