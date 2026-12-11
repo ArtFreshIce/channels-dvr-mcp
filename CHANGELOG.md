@@ -14,6 +14,7 @@ parameters, or changed destructive semantics require a major release after 1.0.
 ### Added
 
 - The local server runs on Windows, macOS, and Linux. On Windows the state directory gets an owner-only ACL, and the process lock uses LockFileEx.
+- Docs state that Windows, macOS, Linux, and a NAS are supported, that the NAS is for web and phone clients, and that daily use has been fully tested on local macOS.
 
 ### Changed
 

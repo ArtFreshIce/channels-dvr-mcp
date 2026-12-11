@@ -1,8 +1,6 @@
 # Connect a local AI app
 
-Local apps start this server themselves and talk to it over **stdio**. Use that for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI. ChatGPT on the web cannot start a program on your computer; that path is [authenticated HTTP](deployment.md).
-
-This local server runs on **Windows, macOS, and Linux**. A NAS install is a Linux container and is a different setup; see [deployment](deployment.md).
+Desktop and CLI apps on **Windows, macOS, and Linux** start this server themselves and talk to it over **stdio**. Use that for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI. The ChatGPT website and phone apps cannot start a program on your computer. For those, run the server on a NAS and connect over [authenticated HTTPS](deployment.md). Daily use has been fully tested with the local server on a Mac. Windows, Linux, and the NAS container are supported and have had less hands-on use.
 
 The shortest path is the prompt in the [README](../README.md#get-started). Paste it into the app you want to use. The steps below are what that prompt follows.
 
@@ -56,11 +54,11 @@ A second app needs its own file, for example `config.chatgpt.toml`, with `state_
 
 ## 3. Command every app should run
 
-GUI apps often do not see your shell `PATH`. Use the absolute `uv` for this computer: `which uv` on macOS or Linux, `where uv` on Windows (that path ends in `uv.exe`).
+GUI apps often do not see your shell `PATH`. Use the absolute `uv` for this computer: `which uv` on macOS or Linux, `where.exe uv` on Windows (that path ends in `uv.exe`). In PowerShell, `where` is not the path command. A bare command of `uv` can work until the app updates, then fail with `spawn uv ENOENT`.
 
 | Piece | macOS and Linux | Windows |
 | --- | --- | --- |
-| Command | absolute path from `which uv` | absolute `uv.exe` from `where uv` |
+| Command | absolute path from `which uv` | absolute `uv.exe` from `where.exe uv` |
 | Working directory | absolute clone path | absolute clone path, `C:/...` form is fine |
 | Arguments | `--directory`, `<repo>`, `run`, `channels-dvr-mcp`, `--config`, `<repo>/config.local.toml`, `--transport`, `stdio` | the same arguments, with those Windows paths |
 
@@ -76,7 +74,7 @@ A recording change can take up to a minute while Channels rebuilds the schedule.
 
 Cursor Settings → **MCP** → add a server, or edit a config file:
 
-- Every project: `~/.cursor/mcp.json`
+- Every project: `~/.cursor/mcp.json` on macOS and Linux, `%USERPROFILE%\.cursor\mcp.json` on Windows
 - This project only: `.cursor/mcp.json` inside the clone (do not commit a config that contains a LAN address you consider private)
 
 ```json
@@ -224,7 +222,7 @@ Start `gemini`, then ask it to call `channels_health`. Leave `trust` unset so to
 
 ## If it does not connect
 
-- `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv` (Windows: `where uv`).
+- `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv` (Windows: `where.exe uv`).
 - `check-config` fails: fix `dvr_url` and `allowed_dvr_ips` before blaming the app. See [troubleshooting](troubleshooting.md).
 - Startup says another Channels server is already using this state directory: quit the other app, or give this one a config whose `state_dir` is a different absolute path. One folder serves one process.
 - Tools are missing: fully quit and reopen the app. A reload of one window is not always enough.

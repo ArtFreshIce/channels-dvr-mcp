@@ -50,7 +50,7 @@ Healthcheck must hit `/healthz` (Compose template does). Do not healthcheck `/re
 
 ## MCP client shows no tools / auth failures
 
-- Stdio: ensure the host launches this process and does not wrap stdout. GUI apps often lack your shell `PATH`; set the command to the absolute `uv` from `which uv` (Windows: `where uv`). See [clients.md](clients.md).
+- Stdio: ensure the host launches this process and does not wrap stdout. GUI apps often lack your shell `PATH`; set the command to the absolute `uv` from `which uv` (Windows: `where.exe uv`). A host update can drop that PATH even when `uv` works in a terminal. `spawn uv ENOENT` means the command is the bare name `uv`. See [clients.md](clients.md).
 - A relative `state_dir` (such as `.state`) is resolved from the app's working directory. Set that directory to the clone, or use an absolute `state_dir`.
 - Startup says another Channels server is already using this state directory: a second app (for example ChatGPT while Cursor is connected) cannot share that folder. Quit the other app, or give this one its own absolute `state_dir`.
 - HTTP: check bearer token `iss`/`aud`/`exp`/`sub`, Host/Origin allowlists, and that the path is `/mcp`.

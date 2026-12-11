@@ -22,6 +22,10 @@ Honest status as of **0.4.0**.
 
 A Channels DVR upgrade can invalidate that record when a build string is known and changes. Public reads continue when shapes still validate; private writes stay off until the next `channels_setup`.
 
+## Where it runs
+
+The server is meant to run locally on Windows, macOS, and Linux, and as a Linux amd64 container on a NAS. The NAS is how web and phone clients reach it, because those clients cannot start a program on your computer. Daily use has been fully tested with the local server on a Mac. Windows, Linux, and the NAS container are supported and have had less hands-on use.
+
 ## Client / protocol
 
 - MCP over stdio and Streamable HTTP (`/mcp`), FastMCP 4.x, stateless HTTP mode.

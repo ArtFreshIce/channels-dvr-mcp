@@ -14,7 +14,9 @@ Once the first chat has checked your DVR, try:
 - Record new episodes of this show and keep the last five.
 - Add 15 minutes after the game so it doesn't get cut off.
 
-You stay in the app you already use. The local server runs on Windows, macOS, and Linux, on the same computer as the chat app, and talks to Channels on your home network. The first check looks at the guide and your passes. It does not record or delete anything.
+You stay in the app you already use. The server is meant to run on Windows, macOS, and Linux, on the same computer as a desktop chat app, and to talk to Channels on your home network. Run it on a NAS when the chat is in a browser or on a phone, or when that computer is off. Those clients cannot start a program themselves, so they connect to the NAS over authenticated HTTPS. The first check looks at the guide and your passes. It does not record or delete anything.
+
+Daily use has been fully tested with the server running locally on a Mac. Windows, Linux, and the NAS container are supported and have had less hands-on use.
 
 A recording or pass change shows you the plan first. Nothing is saved until you say yes. Deletes, cancellations, and Trash stay off until you ask for them. A save can take up to a minute while Channels rebuilds the schedule. If a result comes back unknown, ask it to check that operation and leave the same change unsent.
 
@@ -28,13 +30,13 @@ Channels needs to be running on your network. Its address looks like `http://192
 
 The agent installs the server, stores the address in a private file, and connects the app. The new chat runs the check. Then ask one of the questions above.
 
-Use the ChatGPT desktop app for this prompt. The website and the phone app need a [remote server](docs/deployment.md) instead.
+Use the ChatGPT desktop app for this prompt. The website and the phone app cannot start a program on your computer. For those, run the server on a NAS and connect over [authenticated HTTPS](docs/deployment.md).
 
 ```text
 Set up the Channels DVR MCP server on this computer so I can use it from this chat.
 
 Install uv if it is missing: https://docs.astral.sh/uv/getting-started/installation/
-Clone https://github.com/ArtFreshIce/channels-dvr-mcp if there is no local clone. If a clone already exists, use it. In that directory run: uv sync --frozen
+Install Git if it is missing, then clone https://github.com/ArtFreshIce/channels-dvr-mcp if there is no local clone. If a clone already exists, use it. In that directory run: uv sync --frozen
 Then read docs/clients.md in that clone and follow the section for this app. If I name a different app, use that section instead.
 
 Ask me for my Channels address if you do not already know it. It looks like http://192.168.x.y:8089. Do not guess. Do not commit that address, and do not expose port 8089 to the internet.
@@ -56,8 +58,8 @@ state_dir must be an absolute path on this computer. On macOS or Linux that look
 Run: uv run channels-dvr-mcp --config config.local.toml check-config
 Fix anything it reports.
 
-Register the server with the absolute path to uv. On macOS or Linux that is the path from `which uv`. On Windows it is the uv.exe path from `where uv`. GUI apps do not see a shell PATH. Working directory is the clone. Arguments, each separate: --directory, <clone>, run, channels-dvr-mcp, --config, <clone>/config.local.toml, --transport, stdio
-Use this computer's absolute paths in those arguments. On Windows, forward slashes are fine.
+Register the server with the absolute path to the uv program. On macOS or Linux run `which uv`. On Windows run `where.exe uv` and use the path that ends in uv.exe. Do not register the bare name uv. GUI apps do not see a shell PATH, and `spawn uv ENOENT` means the bare name was used. Working directory is the clone. Arguments, each separate: --directory, <clone>, run, channels-dvr-mcp, --config, <clone>/config.local.toml, --transport, stdio
+Use this computer's absolute paths in those arguments. On Windows, forward slashes are fine. Do not leave a placeholder such as /absolute/path/to/uv in the app config.
 A second app on this computer needs its own config file and its own absolute state_dir, for example <clone>/.state/chatgpt. One state directory serves one process.
 
 Do not commit config or state files. If you cannot edit the app’s settings, print the filled-in values from docs/clients.md for me to paste.
@@ -77,7 +79,7 @@ The prompt turns on guide search and recording changes, and each change waits fo
 | List passes, search guide, duplicate checks | Available (community-evidenced; enable private profile) |
 | Preview + create/update/delete pass, schedule, cancel, trash | Available after `channels_setup`. The getting-started config confirms changes in chat |
 | List guide matches for an existing pass | Available after `channels_setup` (preview) |
-| Authenticated Streamable HTTP for NAS | Available |
+| Web and phone clients via a NAS | Supported over authenticated HTTPS. The fully tested setup is the local server on a Mac |
 | Project-verified live DVR builds | None yet — operators attest locally |
 
 ## Try it without a DVR
@@ -112,7 +114,7 @@ Ready-to-paste app configs: [docs/clients.md](docs/clients.md). Settings referen
 
 ## NAS / Docker
 
-See [docs/deployment.md](docs/deployment.md) and `compose.yaml`. Production HTTP mode requires OIDC and TLS in front of `/mcp`.
+Run the server on the NAS for the ChatGPT website, phone apps, and any other client that cannot launch a program on your computer. It stays available while that computer is off. Production HTTP mode requires OIDC and TLS in front of `/mcp`. Steps: [docs/deployment.md](docs/deployment.md) and `compose.yaml`. This container is supported. Daily use has been fully tested with the local server on a Mac.
 
 ## Documentation
 
@@ -124,7 +126,7 @@ See [docs/deployment.md](docs/deployment.md) and `compose.yaml`. Production HTTP
 | [Tools reference](docs/tools-reference.md) | Every MCP tool |
 | [Configuration](docs/configuration.md) | Settings reference |
 | [Security](docs/security.md) | Threat model, auth, verification |
-| [Deployment](docs/deployment.md) | Synology / Compose / backup |
+| [Deployment](docs/deployment.md) | NAS for web and phone clients |
 | [Compatibility](docs/compatibility.md) | What is verified |
 | [API evidence](docs/api-evidence.md) | Endpoint ledger |
 | [Troubleshooting](docs/troubleshooting.md) | Common failures |

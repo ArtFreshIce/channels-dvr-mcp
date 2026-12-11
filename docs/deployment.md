@@ -1,6 +1,8 @@
 # Deployment (NAS / Docker)
 
-Target profile: Linux **amd64** container on a Synology DS918+ (or similar), with the Mac powered off. Channels DVR continues to own media and scheduling.
+Run the server here when the chat client cannot launch a program on your computer. That is the ChatGPT website, phone apps, and any other remote client. The server stays up on the NAS while that computer is off. Channels DVR continues to own media and scheduling.
+
+Target profile: Linux **amd64** container on a Synology DS918+ (or similar). This path is supported. Daily use has been fully tested with the local server on a Mac, so treat the first NAS install as something you check yourself.
 
 ## Prerequisites
 

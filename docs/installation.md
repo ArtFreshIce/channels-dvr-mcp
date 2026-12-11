@@ -4,7 +4,7 @@ A new install is the prompt in the [README](../README.md#get-started): paste it 
 
 ## Requirements
 
-Local server use is supported on **Windows, macOS, and Linux**. The chat app launches the server on that same computer. The Docker image is a separate Linux amd64 container for a NAS.
+The server is meant to run on **Windows, macOS, and Linux**, with the chat app launching it on that same computer, and as a **Linux amd64** container on a NAS. The NAS path is for the ChatGPT website, phone apps, and other clients that cannot start a program on your computer. Daily use has been fully tested with the local server on a Mac. Windows, Linux, and the NAS container are supported and have had less hands-on use.
 
 - Python **3.12** or **3.13** (3.12 is the baseline)
 - [uv](https://docs.astral.sh/uv/) recommended for installs and the lockfile
