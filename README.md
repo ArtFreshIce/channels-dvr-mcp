@@ -1,12 +1,34 @@
 # channels-dvr-mcp
 
-Independent, **read-only by default** [Model Context Protocol](https://modelcontextprotocol.io/) server for [Channels DVR](https://getchannels.com/). Search recordings and the guide, inspect jobs and series passes, and plan writes (create/update/delete pass, schedule, cancel, trash) only after explicit operator approval.
+Ask Cursor, the ChatGPT desktop app, Claude, or Gemini about your [Channels DVR](https://getchannels.com/). It searches what you have recorded, checks the guide and your series passes, and sets a recording after you confirm the plan in chat.
 
-This project is **unofficial** and not affiliated with, endorsed by, or supported by Channels, Fancy Bits LLC, Plex, or Synology.
+This project is unofficial and is not affiliated with, endorsed by, or supported by Channels, Fancy Bits LLC, Plex, or Synology.
+
+## What you can ask
+
+Once the first chat has checked your DVR, try:
+
+- Find the documentary I recorded about national parks.
+- What's scheduled tonight, and did any recording fail?
+- Is this show on in the next few days, and do I already have it?
+- Record new episodes of this show and keep the last five.
+- Add 15 minutes after the game so it doesn't get cut off.
+
+You stay in the app you already use. The server runs on your computer and talks to Channels on your home network. The first check looks at the guide and your passes. It does not record or delete anything.
+
+A recording or pass change shows you the plan first. Nothing is saved until you say yes. Deletes, cancellations, and Trash stay off until you ask for them. A save can take up to a minute while Channels rebuilds the schedule. If a result comes back unknown, ask it to check that operation and leave the same change unsent.
 
 ## Get started
 
-You need [uv](https://docs.astral.sh/uv/) and the LAN address of your Channels DVR (`http://192.168.x.y:8089`). Paste this into Cursor, the ChatGPT desktop app, Claude, or Gemini. That agent installs the server, writes a private config, and connects the app you are using.
+Channels needs to be running on your network. Its address looks like `http://192.168.x.y:8089`.
+
+1. Paste the prompt below into Cursor, ChatGPT on Mac or Windows, Claude, or Gemini CLI.
+2. Give that address when the agent asks.
+3. Quit the app completely, open a new chat, and say hi.
+
+The agent installs the server, stores the address in a private file, and connects the app. The new chat runs the check. Then ask one of the questions above.
+
+Use the ChatGPT desktop app for this prompt. The website and the phone app need a [remote server](docs/deployment.md) instead.
 
 ```text
 Set up the Channels DVR MCP server on this computer so I can use it from this chat.
@@ -42,11 +64,11 @@ Do not commit config or state files. If you cannot edit the app’s settings, pr
 Then tell me to quit the app completely, open a new chat, and say hi. The server runs channels_setup in that chat. I confirm recording changes there. I do not use a terminal.
 ```
 
-Recording changes wait in the chat for your yes. A save can take up to a minute while Channels rebuilds the schedule. If a result comes back unknown, ask the model to check that operation. Leave the same change unsent.
-
-Manual steps and per-app settings are in [docs/clients.md](docs/clients.md). No Channels box yet: [try the fake DVR](#try-it-without-a-dvr).
+Prefer to connect it yourself: [docs/clients.md](docs/clients.md). No Channels box yet: [try a stand-in DVR](#try-it-without-a-dvr).
 
 ## Feature status
+
+The prompt turns on guide search and recording changes, and each change waits for a yes in chat. Guide and pass tools use a community-documented Channels API. The first chat checks your own DVR before those changes are allowed.
 
 | Capability | Status |
 | --- | --- |
