@@ -15,7 +15,7 @@ Full threat model: `DESIGN.md` §8–§9. This page is the operator-facing summa
 - [ ] MCP HTTP behind TLS; `public_url` matches the external resource
 - [ ] OIDC issuer/audience/algorithms configured; no wildcard Host/Origin
 - [ ] `enable_writes` false unless needed; `allowed_actions` explicit
-- [ ] State volume local (not SMB/NFS), permissions 0700 / DB 0600
+- [ ] State volume local (not SMB/NFS). On macOS and Linux the directory is 0700 and the database is 0600. On Windows the directory and database ACL grants only the current user.
 - [ ] Container: non-root, read-only root, dropped capabilities, no Docker socket
 - [ ] Logs do not include titles, tokens, or paths by default
 

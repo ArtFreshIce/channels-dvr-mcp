@@ -1,7 +1,8 @@
 """SQLite state: plans, approvals, operation journal, audit and verification records.
 
 DESIGN.md sections 4, 6.3 and 7.2. The database holds intent and decisions, never the library.
-It lives on a single local volume (WAL), with a 0700 directory and 0600 files. One process owns
+It lives on a single local volume (WAL). On macOS and Linux the directory is 0700 and the
+files are 0600. On Windows both get an ACL that grants only the current user. One process owns
 a state directory (an exclusive lock file); transactions never span network I/O.
 """
 
@@ -9,10 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import json
 import os
-import stat
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -22,6 +21,12 @@ from typing import Any
 import aiosqlite
 
 from ..errors import ConfigError
+from .privacy import (
+    acquire_lock,
+    create_private_file,
+    ensure_private_database,
+    ensure_private_directory,
+)
 
 SCHEMA_VERSION = 1
 
@@ -193,18 +198,8 @@ def _op(row: aiosqlite.Row) -> OperationRow:
 
 
 def prepare_state_dir(path: Path) -> None:
-    """Create the state directory (0700) or tighten an existing one we own."""
-    old = os.umask(0o077)
-    try:
-        path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    finally:
-        os.umask(old)
-    mode = stat.S_IMODE(path.stat().st_mode)
-    if mode & 0o077:
-        try:
-            path.chmod(0o700)
-        except OSError as exc:
-            raise ConfigError("state_dir must be private (0700) and could not be fixed.") from exc
+    """Create the state directory or tighten an existing one so only this user can use it."""
+    ensure_private_directory(path)
 
 
 @contextlib.contextmanager
@@ -212,11 +207,9 @@ def instance_lock(state_dir: Path) -> Any:
     """Exclusive per-state-directory lock: one server process per state database."""
     prepare_state_dir(state_dir)
     lock_path = state_dir / ".lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
+        held = acquire_lock(lock_path)
+    except BlockingIOError:
         raise ConfigError(
             "Another Channels server is already using this state directory. Quit that app, or "
             "set state_dir to a different absolute folder for this one. One folder serves one process."
@@ -224,9 +217,7 @@ def instance_lock(state_dir: Path) -> Any:
     try:
         yield
     finally:
-        with contextlib.suppress(OSError):
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
+        held.release()
 
 
 class StateStore:
@@ -246,6 +237,7 @@ class StateStore:
 
     async def open(self) -> None:
         prepare_state_dir(self._path.parent)
+        create_private_file(self._path)
         old = os.umask(0o077)
         try:
             self._db = await aiosqlite.connect(self._path, isolation_level=None)
@@ -257,8 +249,7 @@ class StateStore:
         await self.db.execute("PRAGMA busy_timeout=5000")
         await self.db.execute("PRAGMA synchronous=FULL")
         await self._migrate()
-        with contextlib.suppress(OSError):
-            self._path.chmod(0o600)
+        ensure_private_database(self._path)
 
     async def close(self) -> None:
         if self._db is not None:

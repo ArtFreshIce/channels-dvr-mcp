@@ -6,7 +6,7 @@ Status: implementable and implementation-aligned through `0.4.0` (reads, preview
 
 ## 1. Goals, boundaries, and decisions
 
-Build an independent, public open-source Python MCP server for Channels DVR. Develop on macOS; run continuously as a Linux AMD64 container on the user's Synology DS918+. Production must work with the Mac powered off. Channels DVR remains the owner of media, scheduling, guide ingestion, retention, and recording state.
+Build an independent, public open-source Python MCP server for Channels DVR. Develop on macOS; run continuously as a Linux AMD64 container on the user's Synology DS918+. Production must work with the Mac powered off. The local stdio server also runs on Windows, macOS, and Linux. Channels DVR remains the owner of media, scheduling, guide ingestion, retention, and recording state.
 
 Required workflows:
 
@@ -195,7 +195,7 @@ pyproject.toml uv.lock Dockerfile compose.yaml .env.example config.example.toml
 
 Dependency direction: tools call services; services enforce policy and call adapter interfaces; adapters alone know HTTP paths and wire capitalization. Authentication produces immutable `Principal(subject, scopes, transport)` from trusted transport context, never tool arguments. Configuration is loaded once, injected, and immutable for process lifetime. DVR URL changes require restart and invalidate plans. Lifespan initializes HTTP pools and SQLite and closes both on shutdown.
 
-SQLite contains plans, approvals, operations, verification records and audit events — not the full library. Single local volume, WAL, schema version via `PRAGMA user_version` under a process lock, 0600 database and 0700 state directory. Never place it on SMB/NFS. Use `aiosqlite` so persistence does not block the event loop. One active mutation worker; no multi-replica writes in v1. A per-state-dir file lock refuses a second process against the same database.
+SQLite contains plans, approvals, operations, verification records and audit events — not the full library. Single local volume, WAL, schema version via `PRAGMA user_version` under a process lock. On macOS and Linux the database is 0600 and the state directory is 0700. On Windows both get a protected ACL that grants only the current user, and new files in that directory inherit it. Never place it on SMB/NFS. Use `aiosqlite` so persistence does not block the event loop. One active mutation worker; no multi-replica writes in v1. A per-state-dir file lock (`flock` on Unix, `LockFileEx` on Windows) refuses a second process against the same database.
 
 ## 5. External MCP contracts
 
@@ -485,7 +485,7 @@ All PR tests use sanitized/synthetic data and a fake upstream by default. No pub
 
 Use pytest, pytest-asyncio, respx for httpx, Hypothesis for parsing/ID/cursor/policy properties, Ruff and mypy strict for application code. Target >=90% branch coverage for policy/approval/idempotency and >=80% overall; coverage never substitutes for behavioral cases. Tests must exercise outbound calls and assert no mutation reached the fake DVR when denied. Contract fixtures use schemas authored from verified evidence, not automatically trusting captured payloads.
 
-CI on PR: Python 3.12/3.13 tests on Linux, macOS 3.12 smoke tests, lint/format, typing, dependency audit, secret scan, Markdown/link checks, build wheel/sdist, install smoke tests, build AMD64 image, container non-root/read-only smoke and image vulnerability scan. External URL checks may be scheduled separately to avoid making transient site downtime a merge blocker. Security scan findings are triaged; no unreviewed critical/high exploitable findings in release artifacts. Pin GitHub Actions by commit SHA; use minimal token permissions. Untrusted fork PRs never receive publish credentials; avoid running fork code in privileged `pull_request_target` jobs.
+CI on PR: Python 3.12/3.13 tests on Linux, Python 3.12 tests on Windows and macOS, lint/format, typing, dependency audit, secret scan, Markdown/link checks, build wheel/sdist, install smoke tests, build AMD64 image, container non-root/read-only smoke and image vulnerability scan. External URL checks may be scheduled separately to avoid making transient site downtime a merge blocker. Security scan findings are triaged; no unreviewed critical/high exploitable findings in release artifacts. Pin GitHub Actions by commit SHA; use minimal token permissions. Untrusted fork PRs never receive publish credentials; avoid running fork code in privileged `pull_request_target` jobs.
 
 ## 13. Packaging, documentation and open-source standards
 
@@ -503,7 +503,7 @@ Release workflow: approved version tag -> repeat CI -> build once -> produce whe
 
 | Milestone | Deliverables | Exit criteria |
 |---|---|---|
-| M0 — skeleton and evidence | Repository, license, pinned environment, config, fake DVR, contract ledger | Clean Mac/Linux install; no Plex/HDHomeRun dependency; stdio initializes; default policy blocks writes |
+| M0 — skeleton and evidence | Repository, license, pinned environment, config, fake DVR, contract ledger | Clean Windows, Mac, and Linux install; no Plex/HDHomeRun dependency; stdio initializes; default policy blocks writes |
 | M1 — public reads | Library/jobs tools, schemas, paging, redaction | Official-route fixtures and live read smoke pass; source filtering excludes imports; no raw paths; bounds and empty cases tested |
 | M2 — private reads and guide | Pass/guide adapters, duplicates, compatibility reports | Actual build captured; safe reads verified; coverage gaps explicit; no false certainty on duplicates |
 | M3 — preview and create | Rule-test verification, immutable plans, operator approval, journal | Preview has no DVR side effects; repeated/concurrent request creates at most one pass in controlled tests; timeouts never auto-retry; changes invalidate approval |

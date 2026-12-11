@@ -18,6 +18,7 @@ classifiers = [
   "Intended Audience :: End Users/Desktop",
   "License :: OSI Approved :: MIT License",
   "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
@@ -85,6 +86,8 @@ include = [
 "src/channels_dvr_mcp/contracts/manifest.json" = "channels_dvr_mcp/contracts/manifest.json"
 "src/channels_dvr_mcp/state/__init__.py" = "channels_dvr_mcp/state/__init__.py"
 "src/channels_dvr_mcp/state/database.py" = "channels_dvr_mcp/state/database.py"
+"src/channels_dvr_mcp/state/privacy.py" = "channels_dvr_mcp/state/privacy.py"
+"src/channels_dvr_mcp/state/windows.py" = "channels_dvr_mcp/state/windows.py"
 
 [tool.ruff]
 line-length = 100
@@ -138,6 +141,8 @@ filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 [tool.coverage.run]
 branch = true
 source = ["channels_dvr_mcp"]
+# Measured on the Windows CI job, which overrides this omit. Unix cannot import it.
+omit = ["*/channels_dvr_mcp/state/windows.py"]
 
 [tool.coverage.report]
 show_missing = true

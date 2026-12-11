@@ -85,6 +85,9 @@ def test_state_package_is_not_excluded_from_builds() -> None:
     assert "state" not in dockerignore
     assert "/state/" in gitignore
     assert "/state" in dockerignore
+    packaged = (ROOT / "pyproject.toml").read_text()
+    for path in (ROOT / "src" / "channels_dvr_mcp" / "state").glob("*.py"):
+        assert f'"{path.relative_to(ROOT).as_posix()}"' in packaged
 
 
 def test_versions_are_consistent() -> None:

@@ -27,6 +27,8 @@ jobs:
             python-version: "3.13"
           - os: macos-latest
             python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
@@ -42,9 +44,16 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: uv run mypy
       - name: Pytest
+        if: matrix.os != 'windows-latest'
         run: >
           uv run pytest --cov=channels_dvr_mcp
           --cov-report=term-missing --cov-fail-under=80
+      - name: Pytest
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          uv run coverage run --omit='*/no-such-path/*' -m pytest
+          uv run coverage report --fail-under=80 --show-missing
       - name: Wheel install smoke
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |

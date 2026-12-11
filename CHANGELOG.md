@@ -11,6 +11,10 @@ parameters, or changed destructive semantics require a major release after 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- The local server runs on Windows, macOS, and Linux. On Windows the state directory gets an owner-only ACL, and the process lock uses LockFileEx.
+
 ### Changed
 
 - Compose builds a local image. No GHCR image or PyPI package exists for 0.4.0, and the docs say so.

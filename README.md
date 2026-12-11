@@ -14,7 +14,7 @@ Once the first chat has checked your DVR, try:
 - Record new episodes of this show and keep the last five.
 - Add 15 minutes after the game so it doesn't get cut off.
 
-You stay in the app you already use. The server runs on your computer and talks to Channels on your home network. The first check looks at the guide and your passes. It does not record or delete anything.
+You stay in the app you already use. The local server runs on Windows, macOS, and Linux, on the same computer as the chat app, and talks to Channels on your home network. The first check looks at the guide and your passes. It does not record or delete anything.
 
 A recording or pass change shows you the plan first. Nothing is saved until you say yes. Deletes, cancellations, and Trash stay off until you ask for them. A save can take up to a minute while Channels rebuilds the schedule. If a result comes back unknown, ask it to check that operation and leave the same change unsent.
 
@@ -45,18 +45,19 @@ dvr_url = "http://THE_ADDRESS:8089"
 allowed_dvr_ips = ["THE_IP"]
 transport = "stdio"
 private_api_profile = "community-2026-12"
-state_dir = "/absolute/path/to/the/clone/.state"
+state_dir = "ABSOLUTE_PATH_TO_THE_CLONE/.state"
 enable_writes = true
 enable_destructive = false
 require_cli_approval = false
 allowed_actions = ["create_pass", "update_pass", "schedule_airing"]
 
-Use the absolute state_dir. If I only want to search, set enable_writes = false and omit the write settings. Leave deletes off unless I ask; then set enable_destructive = true and add delete_pass, cancel_job, and trash_recording to allowed_actions.
+state_dir must be an absolute path on this computer. On macOS or Linux that looks like /Users/NAME/channels-dvr-mcp/.state. On Windows it looks like C:/Users/NAME/channels-dvr-mcp/.state. Forward slashes are fine on Windows. If I only want to search, set enable_writes = false and omit the write settings. Leave deletes off unless I ask; then set enable_destructive = true and add delete_pass, cancel_job, and trash_recording to allowed_actions.
 
 Run: uv run channels-dvr-mcp --config config.local.toml check-config
 Fix anything it reports.
 
-Register the server with the absolute path to uv. GUI apps do not see a shell PATH. Working directory is the clone. Arguments, each separate: --directory, <clone>, run, channels-dvr-mcp, --config, <clone>/config.local.toml, --transport, stdio
+Register the server with the absolute path to uv. On macOS or Linux that is the path from `which uv`. On Windows it is the uv.exe path from `where uv`. GUI apps do not see a shell PATH. Working directory is the clone. Arguments, each separate: --directory, <clone>, run, channels-dvr-mcp, --config, <clone>/config.local.toml, --transport, stdio
+Use this computer's absolute paths in those arguments. On Windows, forward slashes are fine.
 A second app on this computer needs its own config file and its own absolute state_dir, for example <clone>/.state/chatgpt. One state directory serves one process.
 
 Do not commit config or state files. If you cannot edit the app’s settings, print the filled-in values from docs/clients.md for me to paste.
@@ -117,7 +118,7 @@ See [docs/deployment.md](docs/deployment.md) and `compose.yaml`. Production HTTP
 
 | Guide | Contents |
 | --- | --- |
-| [Installation](docs/installation.md) | macOS, Linux, Docker |
+| [Installation](docs/installation.md) | Windows, macOS, Linux, Docker |
 | [Local apps](docs/clients.md) | Cursor, ChatGPT, Claude, Gemini CLI |
 | [User guide](docs/user-guide.md) | Typical workflows |
 | [Tools reference](docs/tools-reference.md) | Every MCP tool |

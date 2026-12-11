@@ -4,6 +4,8 @@ A new install is the prompt in the [README](../README.md#get-started): paste it 
 
 ## Requirements
 
+Local server use is supported on **Windows, macOS, and Linux**. The chat app launches the server on that same computer. The Docker image is a separate Linux amd64 container for a NAS.
+
 - Python **3.12** or **3.13** (3.12 is the baseline)
 - [uv](https://docs.astral.sh/uv/) recommended for installs and the lockfile
 - Network reachability to your Channels DVR (typically `http://<nas-ip>:8089`) **or** the bundled fake DVR for demos

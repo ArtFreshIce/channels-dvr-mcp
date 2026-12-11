@@ -2,6 +2,8 @@
 
 Local apps start this server themselves and talk to it over **stdio**. Use that for Cursor, the ChatGPT desktop app, Claude Desktop, and Gemini CLI. ChatGPT on the web cannot start a program on your computer; that path is [authenticated HTTP](deployment.md).
 
+This local server runs on **Windows, macOS, and Linux**. A NAS install is a Linux container and is a different setup; see [deployment](deployment.md).
+
 The shortest path is the prompt in the [README](../README.md#get-started). Paste it into the app you want to use. The steps below are what that prompt follows.
 
 ## 1. Install
@@ -30,6 +32,9 @@ dvr_url = "http://192.168.x.y:8089"
 allowed_dvr_ips = ["192.168.x.y"]
 transport = "stdio"
 private_api_profile = "community-2026-12"
+# Absolute path on this computer.
+# macOS or Linux: /Users/NAME/channels-dvr-mcp/.state
+# Windows: C:/Users/NAME/channels-dvr-mcp/.state
 state_dir = "/absolute/path/to/channels-dvr-mcp/.state"
 enable_writes = true
 enable_destructive = false
@@ -37,7 +42,7 @@ require_cli_approval = false
 allowed_actions = ["create_pass", "update_pass", "schedule_airing"]
 ```
 
-`state_dir` must be absolute. A relative path follows the app's working directory, which GUI apps do not set the way a shell does.
+`state_dir` must be absolute. A relative path follows the app's working directory, which GUI apps do not set the way a shell does. On Windows, `C:/Users/NAME/channels-dvr-mcp/.state` is a valid absolute path; forward slashes are fine in this file.
 
 To search only, set `enable_writes = false` and remove `require_cli_approval`, `allowed_actions`, and `state_dir`. To allow delete, cancel, and trash later, set `enable_destructive = true` and add `delete_pass`, `cancel_job`, and `trash_recording` to `allowed_actions`.
 
@@ -45,21 +50,21 @@ To search only, set `enable_writes = false` and remove `require_cli_approval`, `
 uv run channels-dvr-mcp --config config.local.toml check-config
 ```
 
-A second app needs its own file, for example `config.chatgpt.toml`, with `state_dir` set to a different absolute directory such as `/absolute/path/to/channels-dvr-mcp/.state/chatgpt`. Point that app's `--config` argument at the copy. One state directory serves one process.
+A second app needs its own file, for example `config.chatgpt.toml`, with `state_dir` set to a different absolute directory such as `<clone>/.state/chatgpt`. Point that app's `--config` argument at the copy. One state directory serves one process.
 
 **No DVR yet.** In one terminal, `uv run channels-dvr-mcp fake-dvr --fake-port 18089`. Point the client at `config.example.toml` instead of `config.local.toml`. The fake DVR must stay running.
 
 ## 3. Command every app should run
 
-GUI apps often do not see your shell `PATH`. Use the absolute `uv` from `which uv` (Windows: `where uv`).
+GUI apps often do not see your shell `PATH`. Use the absolute `uv` for this computer: `which uv` on macOS or Linux, `where uv` on Windows (that path ends in `uv.exe`).
 
-| Piece | Value |
-| --- | --- |
-| Command | `/absolute/path/to/uv` |
-| Working directory | `/absolute/path/to/channels-dvr-mcp` |
-| Arguments | `--directory`, `<repo>`, `run`, `channels-dvr-mcp`, `--config`, `<repo>/config.local.toml`, `--transport`, `stdio` |
+| Piece | macOS and Linux | Windows |
+| --- | --- | --- |
+| Command | absolute path from `which uv` | absolute `uv.exe` from `where uv` |
+| Working directory | absolute clone path | absolute clone path, `C:/...` form is fine |
+| Arguments | `--directory`, `<repo>`, `run`, `channels-dvr-mcp`, `--config`, `<repo>/config.local.toml`, `--transport`, `stdio` | the same arguments, with those Windows paths |
 
-`<repo>` is the clone path. Each argument is a separate entry. Paths may contain spaces; do not add extra quotes inside a single argument.
+`<repo>` is the clone path. Each argument is a separate entry. Paths may contain spaces; do not add extra quotes inside a single argument. The JSON and TOML samples below use `/absolute/path/to/...` as a placeholder. Substitute the absolute path from this table. On Windows, forward slashes work in JSON and TOML.
 
 No environment variables are required. The config file holds the DVR address. Logs go to stderr. The process stays quiet on stdout until the app sends MCP messages.
 
@@ -219,7 +224,7 @@ Start `gemini`, then ask it to call `channels_health`. Leave `trust` unset so to
 
 ## If it does not connect
 
-- `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv`.
+- `command not found` or the server never starts: the app cannot see `uv`. Replace the command with the absolute path from `which uv` (Windows: `where uv`).
 - `check-config` fails: fix `dvr_url` and `allowed_dvr_ips` before blaming the app. See [troubleshooting](troubleshooting.md).
 - Startup says another Channels server is already using this state directory: quit the other app, or give this one a config whose `state_dir` is a different absolute path. One folder serves one process.
 - Tools are missing: fully quit and reopen the app. A reload of one window is not always enough.

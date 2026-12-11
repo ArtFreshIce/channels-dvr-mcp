@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import stat
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -18,12 +21,26 @@ def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
+def _assert_owner_only(path: Path, *, directory: bool, protected: bool = True) -> None:
+    from channels_dvr_mcp.state.privacy import DIRECTORY_NOT_PRIVATE, FILE_NOT_PRIVATE
+    from channels_dvr_mcp.state.windows import assert_owner_only
+
+    assert_owner_only(
+        path,
+        directory=directory,
+        protected=protected,
+        failure=DIRECTORY_NOT_PRIVATE if directory else FILE_NOT_PRIVATE,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix permission bits")
 def test_state_dir_is_created_private(tmp_path: Path) -> None:
     target = tmp_path / "a" / "b"
     prepare_state_dir(target)
     assert mode(target) == 0o700
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix permission bits")
 def test_loose_state_dir_permissions_are_tightened(tmp_path: Path) -> None:
     target = tmp_path / "state"
     target.mkdir(mode=0o755)
@@ -32,20 +49,66 @@ def test_loose_state_dir_permissions_are_tightened(tmp_path: Path) -> None:
     assert mode(target) == 0o700
 
 
-def test_second_instance_is_refused_and_lock_is_released(tmp_path: Path) -> None:
-    with (
-        instance_lock(tmp_path / "s"),
-        pytest.raises(ConfigError, match="already using"),
-        instance_lock(tmp_path / "s"),
-    ):
-        pytest.fail("second lock must not be acquired")
-    with instance_lock(tmp_path / "s"):  # released after exit
+def test_second_process_is_refused_and_lock_is_released(tmp_path: Path) -> None:
+    """The lock is per process. A second process cannot share the state directory."""
+    state = tmp_path / "s"
+    ready = tmp_path / "ready"
+    holder = tmp_path / "hold.py"
+    holder.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "from channels_dvr_mcp.state.database import instance_lock\n"
+        "state, ready = Path(sys.argv[1]), Path(sys.argv[2])\n"
+        "with instance_lock(state):\n"
+        "    ready.write_text('held', encoding='utf-8')\n"
+        "    time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.Popen(
+        [sys.executable, str(holder), str(state), str(ready)],
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            if proc.poll() is not None:
+                err = proc.stderr.read() if proc.stderr is not None else ""
+                raise AssertionError(err)
+            if time.monotonic() > deadline:
+                raise AssertionError("lock holder did not start")
+            time.sleep(0.05)
+        with pytest.raises(ConfigError, match="already using"), instance_lock(state):
+            pass
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+    with instance_lock(state):
         pass
 
 
 def test_lock_file_is_private(tmp_path: Path) -> None:
     with instance_lock(tmp_path / "s"):
-        assert mode(tmp_path / "s" / ".lock") == 0o600
+        lock = tmp_path / "s" / ".lock"
+        if sys.platform == "win32":
+            _assert_owner_only(lock, directory=False)
+        else:
+            assert mode(lock) == 0o600
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ACL")
+def test_windows_state_dir_is_owner_only(tmp_path: Path) -> None:
+    target = tmp_path / "a" / "b"
+    prepare_state_dir(target)
+    _assert_owner_only(target, directory=True)
+    child = target / "extra.txt"
+    child.write_bytes(b"x")
+    _assert_owner_only(child, directory=False, protected=False)
 
 
 def test_canonical_json_is_stable() -> None:
@@ -59,7 +122,11 @@ async def test_database_file_is_private_and_reopenable(tmp_path: Path) -> None:
     await store.open()
     await store.audit("event", "p", {"k": "v"})
     await store.close()
-    assert mode(tmp_path / "state.sqlite3") == 0o600
+    database = tmp_path / "state.sqlite3"
+    if sys.platform == "win32":
+        _assert_owner_only(database, directory=False)
+    else:
+        assert mode(database) == 0o600
     again = StateStore(tmp_path / "state.sqlite3")
     await again.open()  # migrations are idempotent
     await again.close()
