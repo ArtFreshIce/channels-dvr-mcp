@@ -18,14 +18,9 @@ uv sync --frozen
 uv run channels-dvr-mcp --version
 ```
 
-## Install from PyPI (when published)
+## PyPI
 
-```bash
-uv tool install channels-dvr-mcp
-# or: pip install channels-dvr-mcp
-```
-
-Until the first PyPI release, use the clone workflow above.
+`channels-dvr-mcp` is not on PyPI. The 0.4.0 release job stopped before the publish step. Use the clone above.
 
 ## Quick verification with the fake DVR
 
@@ -53,7 +48,7 @@ Build locally:
 docker build -t channels-dvr-mcp:local .
 ```
 
-Or use the Compose template in `compose.yaml` after replacing the image tag and mounting your config. Full NAS steps: [deployment.md](deployment.md).
+`compose.yaml` expects the local tag `channels-dvr-mcp:local`. Full NAS steps: [deployment.md](deployment.md). No GHCR image has been published.
 
 ## MCP host wiring
 

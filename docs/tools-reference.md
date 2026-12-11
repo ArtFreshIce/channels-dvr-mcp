@@ -45,11 +45,11 @@ Common paging inputs: `limit` (1–100, default 25), opaque `cursor`.
 | Tool | Scopes | Notes |
 | --- | --- | --- |
 | `channels_prepare_change` | `channels:read` | Builds an immutable plan; may use safe reads / verified preview |
-| `channels_execute_change` | `channels:write` (+ destructive scope when applicable) | Requires approval; no payload revision |
+| `channels_execute_change` | `channels:write` (+ destructive scope when applicable) | Default: a human runs the CLI `approve` command first. Trusted local stdio with `require_cli_approval = false` executes after an explicit yes in chat. No payload revision |
 
 ### `channels_prepare_change` actions
 
-| Action | Enabled in 0.3.0 when verified | Destructive |
+| Action | Enabled when locally checked | Destructive |
 | --- | --- | --- |
 | `create_pass` | Yes (local verification); series or advanced `match` (`eq`/`in`/`ne`/`ni`/`gt`/`lt`) + optional retention/`image_url` | No |
 | `update_pass` | Yes; `pass_id` + `expected_revision` + `patch` (name/pause/padding/match/retention). Artwork via `image_url` is create-only: image-only → `image_requires_recreate` + `recreate_suggestion`; mixed → non-image update + suggestion | No |

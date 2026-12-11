@@ -2,7 +2,7 @@
 
 Version: 0.3 (implementation-aligned) · Research date: December 6, 2026 (America/New_York) · Review log: §16–§17
 
-Status: implementable and implementation-aligned through `0.3.0` (reads, preview/create, update/delete/schedule/cancel/trash, pass matches, trusted-stdio chat approval option). Community-evidenced private mutations stay gated by local `verify` on a designated test DVR; the manifest still has no project-verified live build. Compatibility claims are limited to the synthetic fake DVR and whatever an operator verifies locally (§11.1). This document specifies a project, not a certified security product.
+Status: implementable and implementation-aligned through `0.4.0` (reads, preview/create, update/delete/schedule/cancel/trash, pass matches, in-chat `channels_setup`, trusted-stdio chat approval). The `v0.4.0` tag did not publish a GHCR image or a PyPI package. Community-evidenced private mutations stay gated by `channels_setup` or local `verify`; the manifest still has no project-verified live build. Compatibility claims are limited to the synthetic fake DVR and whatever an operator verifies locally (§11.1). This document specifies a project, not a certified security product.
 
 ## 1. Goals, boundaries, and decisions
 
@@ -18,7 +18,7 @@ Required workflows:
 
 No Plex, PlexAPI, HDHomeRun, tuner-control library, or companion MCP dependency. Other MCPs may be orchestrated by the host but are outside this service. No transcoding, streaming proxy, direct media filesystem access, arbitrary HTTP tools, shell tools, provider passwords, scraping account logins, automatic cleanup, or DVR administration in v1. No mass deletion or permanent trash purge in v1.
 
-Use the standalone `fastmcp` package (`from fastmcp import FastMCP`), Pydantic v2, `pydantic-settings`, `aiosqlite`, and one lifecycle-managed `httpx.AsyncClient`. Do not confuse standalone FastMCP with `mcp.server.fastmcp`. Baseline Python 3.12; CI additionally tests 3.13. Resolve exact compatible dependency versions and commit `uv.lock` in milestone M0; never inherit the Plex project's dependency pins. The reviewed FastMCP line is **4.x** (4.2.7 on the research date; it requires Python ≥3.11, depends on `mcp` 2.x and uses `httpx2` internally for JWKS fetches). Pin `fastmcp>=4.2,<5` and let the lockfile pin the exact release; FastMCP behaviors relied on (§9) must be covered by tests so an upgrade that changes them fails CI. The project's own DVR client stays on `httpx` so it is independent of FastMCP's internal HTTP stack. Package name: `channels-dvr-mcp` (unregistered on PyPI on the research date; re-check before release), import package `channels_dvr_mcp`, CLI `channels-dvr-mcp`.
+Use the standalone `fastmcp` package (`from fastmcp import FastMCP`), Pydantic v2, `pydantic-settings`, `aiosqlite`, and one lifecycle-managed `httpx.AsyncClient`. Do not confuse standalone FastMCP with `mcp.server.fastmcp`. Baseline Python 3.12; CI additionally tests 3.13. Resolve exact compatible dependency versions and commit `uv.lock` in milestone M0; never inherit the Plex project's dependency pins. The reviewed FastMCP line is **4.x** (4.2.7 on the research date; it requires Python ≥3.11, depends on `mcp` 2.x and uses `httpx2` internally for JWKS fetches). Pin `fastmcp>=4.2,<5` and let the lockfile pin the exact release; FastMCP behaviors relied on (§9) must be covered by tests so an upgrade that changes them fails CI. The project's own DVR client stays on `httpx` so it is independent of FastMCP's internal HTTP stack. Package name: `channels-dvr-mcp` (still unpublished on PyPI as of 0.4.0), import package `channels_dvr_mcp`, CLI `channels-dvr-mcp`.
 
 Default execution is stdio, read-only. NAS mode is authenticated Streamable HTTP at `/mcp`, behind TLS, run in FastMCP's stateless mode so every request is independently authenticated and there is no session identifier to hijack (§9.2). Legacy SSE is not a v1 requirement. One configured DVR per process and one process per state database simplify identity and mutation coordination. Separate instances can target separate DVRs.
 
@@ -557,9 +557,9 @@ Scope of the review: every section read against (a) the four official Channels A
 
 The DVR's own API is unauthenticated on the LAN; this project cannot fix that. Verification requires a DVR the operator controls; until a maintainer commits a project-verified build the shipped value is "community evidence, locally verifiable". Write actions through M5 are implemented against community-evidenced private routes and unlocked by `channels_setup` or local `verify`; there is still no project-verified live build in the manifest. Native DS918+ smoke tests, signed releases, and a live-DVR compatibility report cannot be produced without the target hardware and publishing credentials; they are release checklist items (`docs/deployment.md`), not claims. Pass `Image` cannot be changed via PUT on live Channels — the adapter refuses false success and offers recreate.
 
-### 16.2 Implementation status (as of 0.3.0)
+### 16.2 Implementation status (as of 0.4.0)
 
-| Milestone | Status at 0.3.0 |
+| Milestone | Status at 0.4.0 |
 |---|---|
 | M0 skeleton and evidence | Done (package, lockfile, fake DVR, manifest, default read-only) |
 | M1 public reads | Done against synthetic fixtures |
@@ -567,7 +567,7 @@ The DVR's own API is unauthenticated on the LAN; this project cannot fix that. V
 | M3 preview and create | Done with local verification gate + operator approval; advanced match + retention + `image_url` |
 | M4 authenticated NAS | Done in code and docs; native DS918+ smoke is an operator checklist item |
 | M5 update/delete/schedule/cancel/trash | Done (gated by verify + policy); Image-on-update uses recreate helper |
-| M6 public release packaging | Done (docs, CI, Docker, SBOM/release workflow templates) |
+| M6 public release packaging | Repo, CI, and the release workflow are in place. `v0.4.0` did not publish GHCR or PyPI; Compose builds `channels-dvr-mcp:local` until a digest exists |
 
 See `CHANGELOG.md` for the shipped surface and `docs/compatibility.md` for the truthful compatibility matrix.
 

@@ -8,7 +8,10 @@ WORKDIR /build
 RUN pip install --no-cache-dir "uv>=0.9,<0.10"
 COPY pyproject.toml uv.lock README.md LICENSE THIRD_PARTY_NOTICES.md ./
 COPY src ./src
-RUN uv build --wheel -o /dist
+# Export the lockfile with hashes, then build the wheel. The runtime stage installs
+# those exact dependencies and the wheel with --no-deps, so pip does not re-resolve ranges.
+RUN uv export --frozen --no-dev --no-emit-project -o /dist/requirements.txt \
+ && uv build --wheel -o /dist
 
 FROM ${PYTHON_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="channels-dvr-mcp" \
@@ -24,8 +27,8 @@ RUN groupadd --gid 10001 channels \
     && chown -R channels:channels /var/lib/channels-mcp
 COPY --from=builder /dist /tmp/dist
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir /tmp/dist/channels_dvr_mcp-*.whl \
+    && /opt/venv/bin/pip install --no-cache-dir --require-hashes -r /tmp/dist/requirements.txt \
+    && /opt/venv/bin/pip install --no-cache-dir --no-deps /tmp/dist/channels_dvr_mcp-*.whl \
     && rm -rf /tmp/dist /root/.cache
 USER 10001:10001
 WORKDIR /var/lib/channels-mcp

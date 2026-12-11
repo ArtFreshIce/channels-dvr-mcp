@@ -9,6 +9,14 @@ Public MCP tool names and input schemas are API contracts. Additive optional
 fields may appear in a minor release; renamed tools, changed IDs, newly required
 parameters, or changed destructive semantics require a major release after 1.0.
 
+## [Unreleased]
+
+### Changed
+
+- Compose builds a local image. No GHCR image or PyPI package exists for 0.4.0, and the docs say so.
+- The container installs dependencies from `uv.lock` with hashes, then the wheel with `--no-deps`.
+- Release workflow actions that publish artifacts are pinned to commit SHAs.
+
 ## [0.4.0] — 2026-12-10
 
 ### Changed

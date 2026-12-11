@@ -1,11 +1,13 @@
 # Template for Synology Container Manager / Docker Compose.
-# Pin an immutable digest after the first GHCR publish. Terminate TLS on a host
-# proxy that forwards to 127.0.0.1:8101. Do not publish DVR port 8089.
-# Image tags follow git tags (v0.3.0), not bare SemVer.
+# No GHCR image has been published. Build the tag this file uses:
+#   docker build -t channels-dvr-mcp:local .
+# When a release publishes ghcr.io/artfreshice/channels-dvr-mcp, replace image
+# with that tag's immutable digest. Terminate TLS on a host proxy that forwards
+# to 127.0.0.1:8101. Do not publish DVR port 8089.
 
 services:
   channels-mcp:
-    image: ghcr.io/artfreshice/channels-dvr-mcp:v0.3.0
+    image: channels-dvr-mcp:local
     platform: linux/amd64
     restart: unless-stopped
     user: "10001:10001"

@@ -17,7 +17,7 @@ Target profile: Linux **amd64** container on a Synology DS918+ (or similar), wit
 3. Set `allowed_dvr_ips` accordingly.
 4. Complete HTTP/OIDC settings (`public_url`, issuer, audience, hosts/origins).
 5. Keep writes disabled until verification.
-6. `docker compose up -d` (or Container Manager equivalent).
+6. `docker build -t channels-dvr-mcp:local .`, then `docker compose up -d` (or Container Manager equivalent). `compose.yaml` uses that local tag. No GHCR image has been published, so do not point Compose at `ghcr.io/artfreshice/channels-dvr-mcp` until a release publishes one and you pin its digest.
 
 Healthcheck uses `channels-dvr-mcp healthcheck --local` → `/healthz` so a down DVR does not restart-loop the container.
 
